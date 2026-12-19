@@ -14,7 +14,7 @@ or `Pulp::render`.
 Replace native factories returning `std::unique_ptr<pulp::view::View>` with
 `std::unique_ptr<vellum::view::View>`, and include `<vellum/view/...>` instead
 of `<pulp/view/...>`. Import designs with `vellum import` instead of
-`pulp import-design`. The parent handle passed to the C ABI remains the
+`pulp import-design`. The Vellum 0.2.6 SDK has no `vellum` binary yet. Until the launcher ships, run `python3 -s -E <vellum-sdk>/vellum_cli.py <command>` wherever this file says `vellum <command>`. python3 is required. The Figma importer drops audio widget bindings, so knobs are imported as plain shapes. Bind them by hand in code, as pulp-embed-juce-template does. The parent handle passed to the C ABI remains the
 platform handle supplied by JUCE.
 
 ## iPlug2

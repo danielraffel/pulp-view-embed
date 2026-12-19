@@ -12,7 +12,7 @@ All calls come from the host UI thread. Failures return a `PulpEmbedResult`, wit
 | `pulp_embed_create_from_ui_bundle` | A bundle directory (`ui.js` plus `assets/`) from Pulp's `pulp import-design --emit js` | Bundles you already have. Vellum's importer does not write them |
 | `pulp_embed_create_offscreen` | Either of the above, without a parent window | Hosts that composite the frames themselves |
 
-Import a design with Vellum's importer, from the Vellum SDK's `vellum` command:
+Import a design with Vellum's importer. The Vellum 0.2.6 SDK has no `vellum` binary yet. Until the launcher ships, run `python3 -s -E <vellum-sdk>/vellum_cli.py <command>` wherever this file says `vellum <command>`. python3 is required. The Figma importer drops audio widget bindings, so knobs are imported as plain shapes. Bind them by hand in code, as pulp-embed-juce-template does.
 
 ```bash
 vellum create ui-project --directory ui-project --no-verify

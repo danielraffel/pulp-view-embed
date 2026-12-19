@@ -3,7 +3,7 @@
 DesignIR fixtures consumed by the embed smoke tests.
 
 ## `synthetic/`
-A tiny hand-authored `design.ir.json` — one frame, one rounded rectangle, one
+A tiny hand-authored `design.ir.json`, one frame, one rounded rectangle, one
 text node, no assets. Isolates the embed lifecycle (parse → materialize → attach
 → render) from importer/asset variability. Used by M1.1–M1.3.
 
@@ -13,15 +13,15 @@ The real "VST Style" plugin frame (1000×600) from the test Figma file
 M1.8 (parameter bridge).
 
 Parameter-bridge note: this design carries **no** `pulpParamKey` binding
-metadata and **no** meter widgets — it's a visual export of 15 knobs. The embed
+metadata and **no** meter widgets, it's a visual export of 15 knobs. The embed
 therefore derives one parameter per bindable control, keyed by the control's
 widget id (e.g. `Knob_Small47`). M1.8 enumerates those 15 params and exercises
 the bidirectional flow against them. When a design DOES carry `pulpParamKey`
 metadata (or meter bindings), those keys take over as the param identity and
-meters route through the AudioBridge — but that path is unexercised by this
+meters route through the AudioBridge, but that path is unexercised by this
 fixture.
 
-Regenerate:
+Regenerate. The Vellum 0.2.6 SDK has no `vellum` binary yet. Until the launcher ships, run `python3 -s -E <vellum-sdk>/vellum_cli.py <command>` wherever this file says `vellum <command>`. python3 is required.
 
 ```bash
 # 1. Export the frame to a figma-plugin-export-v1 envelope (needs a Figma PAT
