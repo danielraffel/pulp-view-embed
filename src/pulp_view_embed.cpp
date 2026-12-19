@@ -1,11 +1,11 @@
 // pulp_view_embed.cpp — implementation of the flat C embedding ABI.
 //
-// Wraps pulp::format::ViewBridge + pulp::view::PluginViewHost over a DesignIR
+// Wraps EmbedEmbedViewBridge + ::vellum::view::PluginViewHost over a DesignIR
 // materialized into a native view tree. The only Pulp surface that crosses the
 // public boundary is opaque (PulpEmbedView*); everything else is POD/C.
 //
 // Lifetime/teardown ordering is the load-bearing detail: the PluginViewHost
-// holds a reference to the root View (owned by ViewBridge) and runs a
+// holds a reference to the root View (owned by EmbedViewBridge) and runs a
 // display-link/idle loop. So destroy() must, in order: clear host callbacks,
 // destroy the host (stops the loop, drops the View&), then close the bridge
 // (destroys the View), then drop processor/store.
@@ -14,22 +14,24 @@
 #include "pulp_view_embed_native.hpp"  // C++ native-view create entry
 
 #include <pulp/format/processor.hpp>
-#include <pulp/format/view_bridge.hpp>
+#include <pulp/dataplane/audio_bridge.hpp>
 #include <pulp/state/listener_token.hpp>
 #include <pulp/state/parameter.hpp>
 #include <pulp/state/store.hpp>
-#include <pulp/view/design_frame_view.hpp>
-#include <pulp/view/host_param_surface.hpp>  // HostActionSurface (view->host commands)
-#include <pulp/view/text_editor.hpp>
-#include <pulp/view/design_import.hpp>
-#include <pulp/view/design_ir.hpp>
-#include <pulp/view/inspector.hpp>   // ViewInspector::absolute_bounds (drag coords)
-#include <pulp/view/plugin_view_host.hpp>
-#include <pulp/view/screenshot.hpp>
-#include <pulp/view/scripted_ui.hpp>
-#include <pulp/view/theme.hpp>
-#include <pulp/view/view.hpp>
-#include <pulp/view/widgets.hpp>
+#include <vellum/view/design_frame_view.hpp>
+#include <vellum/view/host_surfaces.hpp>  // HostActionSurface and HostParamSurface
+#include <vellum/view/text_editor.hpp>
+#include <vellum/view/design_import.hpp>
+#include <vellum/view/design_ir.hpp>
+#include <vellum/view/plugin_view_host.hpp>
+#include <vellum/view/screenshot.hpp>
+#include <vellum/view/scripted_ui.hpp>
+#include <vellum/view/theme.hpp>
+#include <vellum/view/view.hpp>
+#ifdef PULP_VIEW_HAS_AUDIO_WIDGETS
+#undef PULP_VIEW_HAS_AUDIO_WIDGETS
+#endif
+#include <vellum/view/widgets.hpp>
 
 // The two Processor facades, split out for readability (private to this target).
 #include "embed_processors.hpp"
@@ -53,6 +55,78 @@
 #include <vector>
 
 namespace {
+
+::vellum::view::Rect absolute_bounds(const ::vellum::view::View& view) {
+    auto bounds = view.bounds();
+    float x = bounds.x;
+    float y = bounds.y;
+    for (auto* parent = view.parent(); parent != nullptr; parent = parent->parent()) {
+        const auto parent_bounds = parent->bounds();
+        x += parent_bounds.x;
+        y += parent_bounds.y;
+    }
+    bounds.x = x;
+    bounds.y = y;
+    return bounds;
+}
+
+// Small local lifecycle bridge for the Vellum-backed Pulp SDK. Pulp's legacy
+// EmbedViewBridge is deliberately not linked by this library. ViewProcessor owns the
+// Vellum view factory and the Vellum host owns presentation.
+class EmbedEmbedViewBridge {
+public:
+    EmbedEmbedViewBridge(pulp::format::Processor& processor, pulp::state::StateStore& store)
+        : processor_(processor), store_(store) {}
+
+    bool open(std::string* error = nullptr) {
+        if (root_) return true;
+        auto* factory = dynamic_cast<pulp::vellum::ViewProcessor<>*>(&processor_);
+        if (!factory) {
+            if (error) *error = "processor does not implement the Vellum view factory";
+            return false;
+        }
+        try {
+            root_ = factory->create_view();
+            if (!root_) {
+                if (error) *error = "view factory returned null";
+                return false;
+            }
+            if (auto* scripted = dynamic_cast<pulp::embed::shim::EmbedScriptedProcessor*>(&processor_))
+                scripted_ = scripted->active_scripted_ui();
+            return true;
+        } catch (const std::exception& e) {
+            if (error) *error = e.what();
+            return false;
+        }
+    }
+
+    ::vellum::view::View* view() const noexcept { return root_.get(); }
+    ::vellum::view::ScriptedUiSession* scripted_ui() const noexcept { return scripted_; }
+    void notify_attached() {
+        if (auto* factory = dynamic_cast<pulp::vellum::ViewProcessor<>*>(&processor_))
+            factory->on_view_opened(*root_);
+    }
+    void resize(uint32_t w, uint32_t h) {
+        if (auto* factory = dynamic_cast<pulp::vellum::ViewProcessor<>*>(&processor_))
+            factory->on_view_resized(*root_, w, h);
+    }
+    void close() {
+        if (root_) {
+            if (auto* factory = dynamic_cast<pulp::vellum::ViewProcessor<>*>(&processor_))
+                factory->on_view_closed(*root_);
+            if (auto* scripted = dynamic_cast<pulp::embed::shim::EmbedScriptedProcessor*>(&processor_))
+                scripted->release_session();
+            scripted_ = nullptr;
+            root_.reset();
+        }
+    }
+
+private:
+    pulp::format::Processor& processor_;
+    pulp::state::StateStore& store_;
+    std::unique_ptr<::vellum::view::View> root_;
+    ::vellum::view::ScriptedUiSession* scripted_ = nullptr;
+};
 
 // Thread-local detail for creation failures (no handle exists yet).
 thread_local std::string g_create_error;
@@ -83,7 +157,7 @@ struct ParamBinding {
     std::string widget_id;       // widget the param drives
     pulp::state::ParamID param_id = 0;
     ParamWidgetKind kind = ParamWidgetKind::knob;
-    pulp::view::View* widget = nullptr;  // borrowed; owned by the view tree
+    ::vellum::view::View* widget = nullptr;  // borrowed; owned by the view tree
     // Faithful-vector binding (v2): when >= 0, `widget` is the DesignFrameView
     // and the param drives its element at this index (knob OR choice control) via
     // its uniform element_value()/set_element_value() instead of a Knob/Fader/
@@ -118,7 +192,7 @@ struct ParamBinding {
 // down in destroy() while the handle, and therefore this, is still alive. It
 // holds the callback + ctx directly rather than a PulpEmbedView back-pointer,
 // which keeps it independent of that (later-defined) type.
-class EmbedHostActionSurface : public pulp::view::HostActionSurface {
+class EmbedHostActionSurface : public ::vellum::view::HostActionSurface {
 public:
     // Re-pointed on every bridge build, so a reload re-installs the live
     // callback rather than stranding the surface on a stale one.
@@ -177,7 +251,7 @@ private:
 // member of PulpEmbedView declared before `bridge`. It needs the snapshot and the
 // store, so unlike that surface it does hold a back-pointer; the methods are
 // therefore defined out-of-line once PulpEmbedView is complete.
-class EmbedHostParamSurface : public pulp::view::HostParamSurface {
+class EmbedHostParamSurface : public ::vellum::view::HostParamSurface {
 public:
     // Re-pointed on every bridge build for symmetry with the action surface; the
     // handle is stable, but a rebuild is the moment the snapshot/store behind it
@@ -213,8 +287,8 @@ struct PulpEmbedView {
     // and these second.
     EmbedHostActionSurface host_action_surface;
     EmbedHostParamSurface  host_param_surface;
-    std::unique_ptr<pulp::format::ViewBridge> bridge;
-    std::unique_ptr<pulp::view::PluginViewHost> host;
+    std::unique_ptr<EmbedEmbedViewBridge> bridge;
+    std::unique_ptr<::vellum::view::PluginViewHost> host;
     PulpEmbedBackend backend = PULP_EMBED_BACKEND_UNKNOWN;
     pulp::format::ViewSize size_hints{};
     bool opened = false;     // notify_attached() has fired
@@ -223,7 +297,7 @@ struct PulpEmbedView {
 
     // Widget captured at dispatch_mouse_down; drag/up replay against it until
     // up clears it (borrowed pointer, owned by the view tree).
-    pulp::view::View* drag_target = nullptr;
+    ::vellum::view::View* drag_target = nullptr;
 
     // ── periodic-repaint dirty gate (ABI v9) ──
     // OFF by default: pulp_embed_tick() repaints unconditionally, preserving the
@@ -262,7 +336,7 @@ struct PulpEmbedView {
     // from echoing back to host.set_string.
     struct StringBinding {
         std::string key;
-        pulp::view::TextEditor* widget = nullptr;
+        ::vellum::view::TextEditor* widget = nullptr;
     };
     std::vector<StringBinding> strings;
     bool applying_host_string = false;
@@ -579,7 +653,7 @@ stage_bundle_resources(PulpEmbedView* v, const std::string& ui_js) {
 // each asset whose bytes the host serves (keyed by the asset's local_path as
 // written in the IR), the served bytes are staged and local_path is pointed at
 // the staged file BEFORE the disk-relative rewrite, so the host wins over disk.
-void resolve_asset_paths(PulpEmbedView* v, pulp::view::DesignIR& ir,
+void resolve_asset_paths(PulpEmbedView* v, ::vellum::view::DesignIR& ir,
                          const std::string& base_dir) {
     namespace fs = std::filesystem;
     const bool have_base = !base_dir.empty();
@@ -600,7 +674,7 @@ void resolve_asset_paths(PulpEmbedView* v, pulp::view::DesignIR& ir,
 }
 
 // Shared create tail for every lane (DesignIR, ui.js bundle, native View): open
-// the ViewBridge over v->processor, lay out the first frame, attach a
+// the EmbedViewBridge over v->processor, lay out the first frame, attach a
 // PluginViewHost (or stay offscreen), build the host-param bridge, and apply the
 // optional design viewport. On entry v->processor / v->offscreen must be set,
 // host callbacks captured, and v->size_hints filled. Leaves v owned by the
@@ -610,7 +684,7 @@ void resolve_asset_paths(PulpEmbedView* v, pulp::view::DesignIR& ir,
 PulpEmbedResult open_and_bridge(PulpEmbedView* v, const PulpEmbedDesc* desc,
                                 uint32_t w, uint32_t h) {
     v->store = std::make_unique<pulp::state::StateStore>();
-    v->bridge = std::make_unique<pulp::format::ViewBridge>(*v->processor, *v->store);
+    v->bridge = std::make_unique<EmbedEmbedViewBridge>(*v->processor, *v->store);
 
     std::string err;
     if (!v->bridge->open(&err)) {
@@ -631,10 +705,10 @@ PulpEmbedResult open_and_bridge(PulpEmbedView* v, const PulpEmbedDesc* desc,
     }
 
     if (!v->offscreen) {
-        pulp::view::PluginViewHost::Options opts;
+        ::vellum::view::PluginViewHost::Options opts;
         opts.size = {w, h};
         opts.use_gpu = (desc->backend_pref != PULP_EMBED_BACKEND_PREF_CPU);
-        v->host = pulp::view::PluginViewHost::create(*v->bridge->view(), opts);
+        v->host = ::vellum::view::PluginViewHost::create(*v->bridge->view(), opts);
         if (!v->host) {
             g_create_error = "no PluginViewHost (missing platform factory?)";
             return PULP_EMBED_ERR_HOST_CREATE;
@@ -681,9 +755,9 @@ PulpEmbedResult create_from_json(const PulpEmbedDesc* desc,
     // BEFORE the materializer loads them from disk.
     capture_host_callbacks(v.get(), desc);
 
-    pulp::view::DesignIR ir;
+    ::vellum::view::DesignIR ir;
     try {
-        ir = pulp::view::parse_design_ir_json(json);
+        ir = ::vellum::view::parse_design_ir_json(json);
     } catch (const std::exception& e) {
         g_create_error = std::string("DesignIR parse failed: ") + e.what();
         return PULP_EMBED_ERR_PARSE;
@@ -733,27 +807,27 @@ void wire_scripted_session_to_host(PulpEmbedView* v) {
 
 // Recursively classify a view as a bindable control. Returns true + writes the
 // kind when the view is a Knob / Fader / Toggle, false otherwise.
-bool classify_bindable(pulp::view::View* w, ParamWidgetKind* out_kind) {
-    if (dynamic_cast<pulp::view::Knob*>(w))   { *out_kind = ParamWidgetKind::knob;   return true; }
-    if (dynamic_cast<pulp::view::Fader*>(w))  { *out_kind = ParamWidgetKind::fader;  return true; }
-    if (dynamic_cast<pulp::view::Toggle*>(w)) { *out_kind = ParamWidgetKind::toggle; return true; }
+bool classify_bindable(::vellum::view::View* w, ParamWidgetKind* out_kind) {
+    if (dynamic_cast<::vellum::view::Knob*>(w))   { *out_kind = ParamWidgetKind::knob;   return true; }
+    if (dynamic_cast<::vellum::view::Fader*>(w))  { *out_kind = ParamWidgetKind::fader;  return true; }
+    if (dynamic_cast<::vellum::view::Toggle*>(w)) { *out_kind = ParamWidgetKind::toggle; return true; }
     return false;
 }
 
 // Read a control's current normalized [0,1] value.
 float widget_normalized(const ParamBinding& b) {
     if (b.frame_element_index >= 0) {  // faithful-vector SVG-patch knob
-        float v = static_cast<pulp::view::DesignFrameView*>(b.widget)
+        float v = static_cast<::vellum::view::DesignFrameView*>(b.widget)
                       ->element_value(b.frame_element_index);
         return v < 0.0f ? 0.0f : v;    // element_value returns -1 for bad index
     }
     switch (b.kind) {
         case ParamWidgetKind::knob:
-            return static_cast<pulp::view::Knob*>(b.widget)->value();
+            return static_cast<::vellum::view::Knob*>(b.widget)->value();
         case ParamWidgetKind::fader:
-            return static_cast<pulp::view::Fader*>(b.widget)->value();
+            return static_cast<::vellum::view::Fader*>(b.widget)->value();
         case ParamWidgetKind::toggle:
-            return static_cast<pulp::view::Toggle*>(b.widget)->is_on() ? 1.0f : 0.0f;
+            return static_cast<::vellum::view::Toggle*>(b.widget)->is_on() ? 1.0f : 0.0f;
     }
     return 0.0f;
 }
@@ -762,24 +836,24 @@ float widget_normalized(const ParamBinding& b) {
 // widget's on_change — see widgets.cpp set_value / set_on, which only repaint).
 void widget_set_normalized(const ParamBinding& b, float v) {
     if (b.frame_element_index >= 0) {  // faithful-vector SVG-patch knob
-        static_cast<pulp::view::DesignFrameView*>(b.widget)
+        static_cast<::vellum::view::DesignFrameView*>(b.widget)
             ->set_element_value(b.frame_element_index, v);
         return;
     }
     switch (b.kind) {
         case ParamWidgetKind::knob:
-            static_cast<pulp::view::Knob*>(b.widget)->set_value(v); break;
+            static_cast<::vellum::view::Knob*>(b.widget)->set_value(v); break;
         case ParamWidgetKind::fader:
-            static_cast<pulp::view::Fader*>(b.widget)->set_value(v); break;
+            static_cast<::vellum::view::Fader*>(b.widget)->set_value(v); break;
         case ParamWidgetKind::toggle:
-            static_cast<pulp::view::Toggle*>(b.widget)->set_on(v > 0.5f); break;
+            static_cast<::vellum::view::Toggle*>(b.widget)->set_on(v > 0.5f); break;
     }
 }
 
 // First DesignFrameView in the tree (the faithful-vector frame), or nullptr.
-pulp::view::DesignFrameView* find_design_frame_view(pulp::view::View* v) {
+::vellum::view::DesignFrameView* find_design_frame_view(::vellum::view::View* v) {
     if (!v) return nullptr;
-    if (auto* f = dynamic_cast<pulp::view::DesignFrameView*>(v)) return f;
+    if (auto* f = dynamic_cast<::vellum::view::DesignFrameView*>(v)) return f;
     for (size_t i = 0; i < v->child_count(); ++i)
         if (auto* f = find_design_frame_view(v->child_at(i))) return f;
     return nullptr;
@@ -787,7 +861,7 @@ pulp::view::DesignFrameView* find_design_frame_view(pulp::view::View* v) {
 
 // Walk the view tree depth-first, collecting bindable controls in document
 // order so the param index is stable and matches the design's reading order.
-void collect_bindable(pulp::view::View* v, std::vector<ParamBinding>& out) {
+void collect_bindable(::vellum::view::View* v, std::vector<ParamBinding>& out) {
     if (!v) return;
     ParamWidgetKind kind;
     if (!v->id().empty() && classify_bindable(v, &kind)) {
@@ -819,8 +893,8 @@ void wire_widget_to_host(PulpEmbedView* v, const ParamBinding& b) {
 
     if (b.kind == ParamWidgetKind::knob || b.kind == ParamWidgetKind::fader) {
         auto prev_change = (b.kind == ParamWidgetKind::knob)
-            ? static_cast<pulp::view::Knob*>(b.widget)->on_change
-            : static_cast<pulp::view::Fader*>(b.widget)->on_change;
+            ? static_cast<::vellum::view::Knob*>(b.widget)->on_change
+            : static_cast<::vellum::view::Fader*>(b.widget)->on_change;
 
         auto on_change = [v, store, pid, prev_change](float val) {
             if (prev_change) prev_change(val);  // keep JS dispatch alive
@@ -832,18 +906,18 @@ void wire_widget_to_host(PulpEmbedView* v, const ParamBinding& b) {
         auto on_end   = [store, pid]() { store->end_gesture(pid); };
 
         if (b.kind == ParamWidgetKind::knob) {
-            auto* k = static_cast<pulp::view::Knob*>(b.widget);
+            auto* k = static_cast<::vellum::view::Knob*>(b.widget);
             k->on_change = on_change;
             k->on_gesture_begin = on_begin;
             k->on_gesture_end = on_end;
         } else {
-            auto* f = static_cast<pulp::view::Fader*>(b.widget);
+            auto* f = static_cast<::vellum::view::Fader*>(b.widget);
             f->on_change = on_change;
             f->on_gesture_begin = on_begin;
             f->on_gesture_end = on_end;
         }
     } else {  // toggle — no gesture phases; click = begin/set/end atomically
-        auto* t = static_cast<pulp::view::Toggle*>(b.widget);
+        auto* t = static_cast<::vellum::view::Toggle*>(b.widget);
         auto prev = t->on_toggle;
         t->on_toggle = [v, store, pid, prev](bool on) {
             if (prev) prev(on);
@@ -1192,7 +1266,7 @@ void build_string_bridge(PulpEmbedView* v) {
     if (!frame) return;
 
     for (auto& [idx, key] : ep->faithful_text_field_keys()) {
-        auto* te = dynamic_cast<pulp::view::TextEditor*>(frame->overlay_widget(idx));
+        auto* te = dynamic_cast<::vellum::view::TextEditor*>(frame->overlay_widget(idx));
         if (!te) continue;
         // Seed from host state (preset recall) before wiring the change hook.
         if (v->host_cb.get_string) {
@@ -1226,8 +1300,8 @@ void build_string_bridge(PulpEmbedView* v) {
 // are intentionally NOT flagged (avoids the false positive). local_paths were
 // rewritten to absolute by resolve_asset_paths, so existence is a direct check.
 // Bundle (scripted) views resolve assets through the session, not here -> empty.
-void collect_svg_refs(const pulp::view::IRNode& n,
-                      const pulp::view::IRAssetManifest& manifest,
+void collect_svg_refs(const ::vellum::view::IRNode& n,
+                      const ::vellum::view::IRAssetManifest& manifest,
                       PulpEmbedView* v) {
     namespace fs = std::filesystem;
     if (n.svg_asset_id) {
@@ -1254,7 +1328,7 @@ void collect_missing_render_assets(PulpEmbedView* v) {
 // designs (see report note).
 void poll_host_meters(PulpEmbedView* v) {
     if (!v || !v->host_cb.read_meters) return;
-    constexpr int kCap = pulp::view::MeterData::max_channels;
+    constexpr int kCap = pulp::dataplane::MeterData::max_channels;
     float levels[kCap] = {};
     int n = v->host_cb.read_meters(v->host_ctx, levels, kCap);
     (void)n;
@@ -1392,7 +1466,7 @@ PulpEmbedResult create_from_bundle(const PulpEmbedDesc* desc,
     }
     v->processor = std::move(proc);
     v->store = std::make_unique<pulp::state::StateStore>();
-    v->bridge = std::make_unique<pulp::format::ViewBridge>(*v->processor, *v->store);
+    v->bridge = std::make_unique<EmbedEmbedViewBridge>(*v->processor, *v->store);
 
     std::string err;
     if (!v->bridge->open(&err)) {
@@ -1410,10 +1484,10 @@ PulpEmbedResult create_from_bundle(const PulpEmbedDesc* desc,
     }
 
     if (!offscreen) {
-        pulp::view::PluginViewHost::Options opts;
+        ::vellum::view::PluginViewHost::Options opts;
         opts.size = {w, h};
         opts.use_gpu = (desc->backend_pref != PULP_EMBED_BACKEND_PREF_CPU);
-        v->host = pulp::view::PluginViewHost::create(*v->bridge->view(), opts);
+        v->host = ::vellum::view::PluginViewHost::create(*v->bridge->view(), opts);
         if (!v->host) {
             g_create_error = "no PluginViewHost (missing platform factory?)";
             return PULP_EMBED_ERR_HOST_CREATE;
@@ -1452,7 +1526,7 @@ PulpEmbedResult create_from_bundle(const PulpEmbedDesc* desc,
 // ── native-view create (C++ surface; see pulp_view_embed_native.hpp) ─────────
 // Mirrors create_from_json's shape but skips the DesignIR parse / asset resolve:
 // the root tree comes straight from the host factory. The shared open_and_bridge
-// tail then opens the ViewBridge, attaches the host, and (for a DesignFrameView
+// tail then opens the EmbedViewBridge, attaches the host, and (for a DesignFrameView
 // with param_key'd elements) wires the same string-key host bridge.
 namespace pulp::embed {
 
@@ -1590,7 +1664,7 @@ PulpEmbedResult pulp_embed_render_frame_rgba(PulpEmbedView* v, int32_t width,
         rv->layout_children();
 
         uint32_t pw = 0, ph = 0;
-        std::vector<uint8_t> rgba = pulp::view::render_to_rgba(
+        std::vector<uint8_t> rgba = ::vellum::view::render_to_rgba(
             *rv, static_cast<uint32_t>(width), static_cast<uint32_t>(height),
             scale > 0.0f ? scale : 1.0f, &pw, &ph);
         if (rgba.empty() || pw == 0 || ph == 0)
@@ -1916,7 +1990,7 @@ PulpEmbedResult pulp_embed_simulate_param_drag(PulpEmbedView* v, int32_t index, 
             // frame fires (wired in build_param_bridge), so UI->host forwarding
             // and the visual both move. set_element_value updates the visual
             // silently; on_element_changed drives the store -> host.set_param path.
-            auto* frame = static_cast<pulp::view::DesignFrameView*>(w);
+            auto* frame = static_cast<::vellum::view::DesignFrameView*>(w);
             const int el = b.frame_element_index;
             if (frame->on_gesture_begin) frame->on_gesture_begin(el);
             frame->set_element_value(el, tgt);
@@ -1925,7 +1999,7 @@ PulpEmbedResult pulp_embed_simulate_param_drag(PulpEmbedView* v, int32_t index, 
         } else if (b.kind == ParamWidgetKind::knob) {
             // Knob drag is delta-based: down records start value at start_y;
             // drag up by (target-cur)*150 px reaches the target (widgets.cpp).
-            auto* k = static_cast<pulp::view::Knob*>(w);
+            auto* k = static_cast<::vellum::view::Knob*>(w);
             const float cur = k->value();
             const float y0 = 1000.0f;
             k->on_mouse_down({0.0f, y0});                       // fires gesture_begin
@@ -1933,7 +2007,7 @@ PulpEmbedResult pulp_embed_simulate_param_drag(PulpEmbedView* v, int32_t index, 
             k->on_mouse_up({0.0f, y0 - (tgt - cur) * 150.0f});   // fires gesture_end
         } else if (b.kind == ParamWidgetKind::fader) {
             // Fader maps local position to value over its bounds.
-            auto* f = static_cast<pulp::view::Fader*>(w);
+            auto* f = static_cast<::vellum::view::Fader*>(w);
             const auto lb = f->local_bounds();
             // Vertical default: value = 1 - y/height. Compute the target y.
             const float yh = lb.height > 0 ? lb.height : 150.0f;
@@ -1942,7 +2016,7 @@ PulpEmbedResult pulp_embed_simulate_param_drag(PulpEmbedView* v, int32_t index, 
             f->on_mouse_drag({lb.width * 0.5f, y});  // change
             f->on_mouse_up({lb.width * 0.5f, y});    // end
         } else {  // toggle
-            auto* t = static_cast<pulp::view::Toggle*>(w);
+            auto* t = static_cast<::vellum::view::Toggle*>(w);
             const bool want = tgt > 0.5f;
             if (t->is_on() != want) t->on_mouse_down({0.0f, 0.0f});  // flips + fires on_toggle
         }
@@ -2071,7 +2145,7 @@ PulpEmbedResult pulp_embed_dispatch_mouse_move(PulpEmbedView* v, double x, doubl
     try {
         auto* root = v->bridge->view();
         if (!root) return PULP_EMBED_ERR_INVALID_ARG;
-        root->simulate_hover(pulp::view::Point{static_cast<float>(x),
+        root->simulate_hover(::vellum::view::Point{static_cast<float>(x),
                                                 static_cast<float>(y)});
         if (v->host) v->host->repaint();
         return PULP_EMBED_OK;
@@ -2090,7 +2164,7 @@ PulpEmbedResult pulp_embed_dispatch_mouse_exit(PulpEmbedView* v) {
         // Pass an out-of-bounds point so hit_test returns null and any
         // currently-hovered view clears (matches platform behaviour when
         // the pointer leaves the window).
-        root->simulate_hover(pulp::view::Point{-1.0f, -1.0f});
+        root->simulate_hover(::vellum::view::Point{-1.0f, -1.0f});
         if (v->host) v->host->repaint();
         return PULP_EMBED_OK;
     } catch (const std::exception& e) {
@@ -2105,9 +2179,9 @@ PulpEmbedResult pulp_embed_dispatch_mouse_exit(PulpEmbedView* v) {
 // widget's absolute origin). down captures the target on the view; drag/up
 // replay against it. This is the minimal subset of the native plugin-view-host
 // mouse path (no focus/bubbling) — enough to make knobs/faders/buttons drag.
-static pulp::view::Point local_for(pulp::view::View* target, double x, double y) {
-    const auto ab = pulp::view::ViewInspector::absolute_bounds(*target);
-    return pulp::view::Point{static_cast<float>(x) - ab.x, static_cast<float>(y) - ab.y};
+static ::vellum::view::Point local_for(::vellum::view::View* target, double x, double y) {
+    const auto ab = absolute_bounds(*target);
+    return ::vellum::view::Point{static_cast<float>(x) - ab.x, static_cast<float>(y) - ab.y};
 }
 
 PulpEmbedResult pulp_embed_dispatch_mouse_down(PulpEmbedView* v, double x, double y) {
@@ -2115,7 +2189,7 @@ PulpEmbedResult pulp_embed_dispatch_mouse_down(PulpEmbedView* v, double x, doubl
     try {
         auto* root = v->bridge->view();
         if (!root) return PULP_EMBED_ERR_INVALID_ARG;
-        v->drag_target = root->hit_test(pulp::view::Point{static_cast<float>(x),
+        v->drag_target = root->hit_test(::vellum::view::Point{static_cast<float>(x),
                                                           static_cast<float>(y)});
         if (v->drag_target) {
             v->drag_target->on_mouse_down(local_for(v->drag_target, x, y));
@@ -2175,13 +2249,13 @@ PulpEmbedResult pulp_embed_param_hit_point(PulpEmbedView* v, int32_t index,
         if (b.frame_element_index < 0 || !b.widget)
             return set_err(v, PULP_EMBED_ERR_UNSUPPORTED,
                            "control has no locatable geometry (not a design frame)");
-        auto* frame = static_cast<pulp::view::DesignFrameView*>(b.widget);
-        pulp::view::Point local{};
+        auto* frame = static_cast<::vellum::view::DesignFrameView*>(b.widget);
+        ::vellum::view::Point local{};
         if (!frame->element_hit_point(b.frame_element_index, local))
             return set_err(v, PULP_EMBED_ERR_UNSUPPORTED,
                            "element has no hit point (view not laid out?)");
         // Element-local -> root, the space the dispatchers hit-test in.
-        const auto ab = pulp::view::ViewInspector::absolute_bounds(*frame);
+        const auto ab = absolute_bounds(*frame);
         *out_x = static_cast<double>(ab.x + local.x);
         *out_y = static_cast<double>(ab.y + local.y);
         return PULP_EMBED_OK;
@@ -2220,9 +2294,9 @@ PulpEmbedResult pulp_embed_render_png(PulpEmbedView* v, int32_t w, int32_t h,
         if (!rv) return set_err(v, PULP_EMBED_ERR_MATERIALIZE, "no view");
         rv->set_bounds({0.0f, 0.0f, static_cast<float>(w), static_cast<float>(h)});
         rv->layout_children();
-        std::vector<uint8_t> png = pulp::view::render_to_png(
+        std::vector<uint8_t> png = ::vellum::view::render_to_png(
             *rv, static_cast<uint32_t>(w), static_cast<uint32_t>(h),
-            scale > 0.0f ? scale : 1.0f, pulp::view::ScreenshotBackend::skia);
+            scale > 0.0f ? scale : 1.0f, ::vellum::view::ScreenshotBackend::skia);
         *out_len = png.size();
         if (png.empty())
             return set_err(v, PULP_EMBED_ERR_UNSUPPORTED, "render_to_png produced no bytes");
