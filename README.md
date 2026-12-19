@@ -1,5 +1,16 @@
 # pulp-view-embed
 
+## Platform support
+
+| Platform | SDK status | CI status |
+|---|---|---|
+| macOS arm64 | Vellum 0.2.6 and published Pulp format/state SDK | Build and headless embed tests |
+| Windows x64 | Vellum SDK not published | Explicit CI failure |
+| Linux x64 | Vellum SDK not published | Explicit CI failure |
+
+The C ABI is platform-neutral. The parent handle is `NSView*` on macOS, `HWND`
+on Windows, and X11 `Window` on Linux.
+
 A flat **C ABI** for embedding a [Pulp](https://github.com/Generous-Corp/pulp)-imported
 frontend (e.g. a design imported from Figma) as a rendered child view inside a
 **foreign C++ host** — JUCE, iPlug2, or a bespoke shell — without the host
