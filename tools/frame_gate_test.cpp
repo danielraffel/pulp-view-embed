@@ -4,14 +4,14 @@
 
 #include "../src/frame_gate.hpp"
 
-#include <pulp/view/frame_clock.hpp>
-#include <pulp/view/view.hpp>
+#include <vellum/view/frame_clock.hpp>
+#include <vellum/view/view.hpp>
 
 #include <cstdio>
 
 using pulp::embed::embed_view_needs_frame;
-using pulp::view::FrameClock;
-using pulp::view::View;
+using ::vellum::view::FrameClock;
+using ::vellum::view::View;
 
 static int g_fail = 0;
 static void check(bool ok, const char* what) {

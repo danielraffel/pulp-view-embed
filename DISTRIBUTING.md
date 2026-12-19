@@ -3,7 +3,7 @@
 How to ship the embedding SDK so a foreign C++ host can consume it without
 building Pulp from source. Three deliverables:
 
-1. A **package manifest** (`pulp-package.json`) — cargo-like, for `pulp add`.
+1. A **package manifest** (`pulp-package.json`), cargo-like, for `pulp add`.
 2. A **shippable shared library** (`libpulp_view_embed.dylib`) with a
    `find_package(pulp_view_embed)` config and a symbol surface pinned to the
    C ABI.
@@ -23,7 +23,7 @@ drop-in for `pulp add` the moment the package is registered in Pulp's
 `tools/packages/registry.json`, and the FetchContent form it implies is usable
 directly today.
 
-### Consumer flow A — once registered in the Pulp registry
+### Consumer flow A: once registered in the Pulp registry
 
 ```bash
 # Inside a Pulp project:
@@ -32,7 +32,7 @@ pulp add pulp-view-embed
 target_link_libraries(my_target PRIVATE pulp_view_embed)
 ```
 
-### Consumer flow B — FetchContent directly (today, no registry needed)
+### Consumer flow B: FetchContent directly (today, no registry needed)
 
 ```cmake
 include(FetchContent)
@@ -44,7 +44,7 @@ target_link_libraries(my_target PRIVATE pulp_view_embed)
 ```
 
 > **Caveat (needs core/registry infra).** The source-fetch form still requires
-> an installed Pulp SDK on `CMAKE_PREFIX_PATH` — pulp-view-embed's
+> an installed Pulp SDK on `CMAKE_PREFIX_PATH`, pulp-view-embed's
 > `CMakeLists.txt` does `find_package(Pulp CONFIG REQUIRED)` and cannot build
 > standalone. Pulp's registry/`pulp add` model also assumes the consumer is a
 > *Pulp plugin project*, not a foreign host, and has no "prebuilt binary /
@@ -86,7 +86,7 @@ dist/
         └── pulp_view_embedTargets*.cmake
 ```
 
-### Consumer flow — `find_package(pulp_view_embed)`
+### Consumer flow: `find_package(pulp_view_embed)`
 
 ```cmake
 find_package(pulp_view_embed CONFIG REQUIRED)
@@ -97,7 +97,7 @@ target_link_libraries(my_host PRIVATE pulp_view_embed::pulp_view_embed)
 cmake -S . -B build -DCMAKE_PREFIX_PATH=/path/to/dist
 ```
 
-The host needs **neither a Pulp SDK nor `find_package(Pulp)`** — the dylib is
+The host needs **neither a Pulp SDK nor `find_package(Pulp)`**, the dylib is
 self-contained. `libwgpu_native.dylib` ships beside it and resolves at runtime
 via `@loader_path`.
 
@@ -130,12 +130,12 @@ Apple Developer ID. Follow the same commands the Pulp `ship` skill drives
 codesign --force --timestamp --options runtime \
     --sign "Developer ID Application: YOUR NAME (TEAMID)" \
     dist/lib/libpulp_view_embed.dylib
-# Sign the bundled dependency too — every Mach-O in the dist must be signed.
+# Sign the bundled dependency too: every Mach-O in the dist must be signed.
 codesign --force --timestamp --options runtime \
     --sign "Developer ID Application: YOUR NAME (TEAMID)" \
     dist/lib/libwgpu_native.dylib
 
-# 2. A bare .dylib cannot be notarized directly — notarytool needs a
+# 2. A bare .dylib cannot be notarized directly: notarytool needs a
 #    .zip/.dmg/.pkg. Zip the dist, submit, and wait.
 ditto -c -k --keepParent dist /tmp/pulp-view-embed-dist.zip
 xcrun notarytool submit /tmp/pulp-view-embed-dist.zip \
@@ -176,17 +176,17 @@ absolute paths in `lib/cmake`, every shipped `.dylib` uses an `@rpath`/`@loader_
 install_name). The installed SDK is already relocatable because `PulpConfig.cmake`
 resolves paths via `CMAKE_CURRENT_LIST_DIR` / `PACKAGE_PREFIX_DIR`.
 
-> **Linux — verified (2026-06-08).** `package-sdk.sh` works on Linux too: it
+> **Linux, verified (2026-06-08).** `package-sdk.sh` works on Linux too: it
 > produced a relocatable **78 MB** `pulp-sdk-linux-arm64` tarball (relocatability
-> check passed — no absolute paths, RPATH-relative `.so`s). End-to-end proof on the
+> check passed, no absolute paths, RPATH-relative `.so`s). End-to-end proof on the
 > local Linux Tart VM: untar to a *fresh* prefix, `find_package(Pulp)` against it,
-> build `pulp-view-embed` + run the preflight (non-blank render) — all green, no
+> build `pulp-view-embed` + run the preflight (non-blank render), all green, no
 > Pulp source build. Linux consumers must have system **ICU + fontconfig** dev libs
 > (the SDK config re-finds ICU and exposes `pulp_link_fontconfig_after_skia`; call
 > it on each Skia-linking exe). Windows tarball is blocked on a prebuilt Windows
 > Skia archive (Pulp builds GPU-OFF on Windows).
 
-### Consumer flow — untar + point `CMAKE_PREFIX_PATH`
+### Consumer flow: untar + point `CMAKE_PREFIX_PATH`
 
 ```bash
 tar xzf pulp-sdk-mac.tar.gz                  # → pulp-sdk-<version>/
@@ -202,17 +202,17 @@ against an untarred tarball produces the same 42-symbol dylib and passes
 
 ---
 
-## 4. Release flow — signed + notarized prebuilt embed tarball
+## 4. Release flow: signed + notarized prebuilt embed tarball
 
 The **primary foreign-host deliverable** (distinct from the §3 *SDK* tarball,
 which is a build input) is a single tarball carrying the prebuilt, signed +
 notarized `libpulp_view_embed.dylib`, its bundled `libwgpu_native.dylib`, the C
-header, and the `find_package` config — so a JUCE/iPlug2 host consumes the embed
+header, and the `find_package` config, so a JUCE/iPlug2 host consumes the embed
 with **no Pulp SDK, no Pulp source, and no build of this repo**. Recipe only;
 signing steps need an Apple Developer ID and are not run here.
 
 ```bash
-# 1. Build + install the dist (against an installed SDK — §3 tarball or a build).
+# 1. Build + install the dist (against an installed SDK: §3 tarball or a build).
 cmake -S . -B build-shared -DCMAKE_BUILD_TYPE=Release \
       -DPULP_VIEW_EMBED_SHARED=ON -DCMAKE_PREFIX_PATH=/path/to/pulp-sdk
 cmake --build build-shared -j
@@ -230,7 +230,7 @@ for m in libpulp_view_embed.dylib libwgpu_native.dylib; do
 done
 
 # 4. Zip the dist (notarytool cannot take a bare .dylib), submit, wait, staple
-#    the container (a loose .dylib has nowhere to staple — ship the .zip/.dmg).
+#    the container (a loose .dylib has nowhere to staple: ship the .zip/.dmg).
 ditto -c -k --keepParent dist/pulp-view-embed-<version> \
       dist/pulp-view-embed-<version>.zip
 xcrun notarytool submit dist/pulp-view-embed-<version>.zip \
@@ -255,12 +255,12 @@ Version skew and the SDK×ABI×adapter matrix this release must satisfy live in
 
 ## What still needs infra not in this repo
 
-- **`pulp add` foreign-host integration** — a registry entry in Pulp core plus a
+- **`pulp add` foreign-host integration**: a registry entry in Pulp core plus a
   registry fetch method that models a prebuilt SDK / `find_package` config
   (today the registry only models git-source FetchContent into a Pulp *plugin*).
   `pulp-package.json` is forward-compatible with the first; the second is a core
   change.
-- **Code signing / notarization** — needs an Apple Developer ID; the recipe
+- **Code signing / notarization**: needs an Apple Developer ID; the recipe
   above is verified-by-construction but unrun here (no credentials).
-- **Non-macOS** — the shared-lib hardening and tarball recipe are macOS-only so
+- **Non-macOS**: the shared-lib hardening and tarball recipe are macOS-only so
   far, matching the embedding ABI's current platform support.

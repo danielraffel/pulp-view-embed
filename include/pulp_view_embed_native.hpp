@@ -12,7 +12,7 @@
  * this factory out of the C header preserves the C ABI's dlopen guarantee while
  * giving in-toolchain C++ hosts the "bring your own View" lane.
  *
- * Binding: if the factory's tree contains a pulp::view::DesignFrameView whose
+ * Binding: if the factory's tree contains a ::vellum::view::DesignFrameView whose
  * elements carry a non-empty DesignFrameElement::param_key, those elements bind
  * to host parameters through the SAME string-key↔host bridge the importer lanes
  * use (PulpEmbedDesc::host callbacks + pulp_embed_param_changed). The element's
@@ -33,7 +33,7 @@
 
 #include "pulp_view_embed.h"  // PulpEmbedDesc / PulpEmbedResult / PulpEmbedView
 
-#include <pulp/view/view.hpp>
+#include <vellum/view/view.hpp>
 
 #include <functional>
 #include <memory>
@@ -44,8 +44,8 @@ namespace pulp::embed {
 // unique_ptr; returning nullptr is reported as PULP_EMBED_ERR_MATERIALIZE
 // (same as an empty design). Runs on the host UI thread, synchronously, during
 // pulp_embed_create_from_view(). Typically `return std::make_unique<MyEditor>();`
-// where MyEditor is a pulp::view::DesignFrameView subclass.
-using NativeViewFactory = std::function<std::unique_ptr<pulp::view::View>()>;
+// where MyEditor is a ::vellum::view::DesignFrameView subclass.
+using NativeViewFactory = std::function<std::unique_ptr<::vellum::view::View>()>;
 
 // Mount a hand-built native View in the embed (windowed: Pulp owns a child view
 // in the host's parent window, exactly like pulp_embed_create_from_design_json).

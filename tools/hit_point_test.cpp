@@ -14,7 +14,7 @@
 #include "pulp_view_embed.h"
 #include "pulp_view_embed_native.hpp"
 
-#include <pulp/view/design_frame_view.hpp>
+#include <vellum/view/design_frame_view.hpp>
 
 #include <cmath>
 #include <cstdio>
@@ -58,10 +58,10 @@ constexpr float kKnob1Cx = 180.0f, kKnob1Cy = 40.0f;
 constexpr float kTogX = 10.0f, kTogY = 60.0f, kTogW = 20.0f, kTogH = 12.0f;
 constexpr int   kTogIdx = 2;  // the toggle's element index in makeView()'s list
 
-pulp::view::DesignFrameView* g_frame = nullptr;  // borrowed; owned by the view tree
+::vellum::view::DesignFrameView* g_frame = nullptr;  // borrowed; owned by the view tree
 
-std::unique_ptr<pulp::view::View> makeView() {
-    using El = pulp::view::DesignFrameElement;
+std::unique_ptr<::vellum::view::View> makeView() {
+    using El = ::vellum::view::DesignFrameElement;
     auto knob = [](float cx, float cy, float value, std::string key) {
         El e;
         e.kind = El::Kind::knob;
@@ -83,7 +83,7 @@ std::unique_ptr<pulp::view::View> makeView() {
     const std::string svg =
         R"(<svg width="240" height="80" xmlns="http://www.w3.org/2000/svg">)"
         R"(<rect x="0" y="0" width="240" height="80" fill="#222"/></svg>)";
-    auto view = std::make_unique<pulp::view::DesignFrameView>(svg, std::move(els));
+    auto view = std::make_unique<::vellum::view::DesignFrameView>(svg, std::move(els));
     g_frame = view.get();
     return view;
 }

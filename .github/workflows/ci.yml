@@ -1,138 +1,76 @@
 name: CI
 
-# Builds pulp-view-embed against an installed Pulp SDK and runs the macOS
-# embed smoke (ctest -R embed-smoke), including the M1.11 resize/scale/DPI
-# stress gate.
-#
-# GPU reality: GitHub-hosted macOS runners have no Metal adapter / window
-# server, so the GPU-backed attach + live back-buffer capture asserts cannot
-# pass there. The smoke degrades NATURALLY (every GPU assert is gated on
-# active_backend == GPU) and we additionally set PULP_EMBED_CI_NO_GPU=1 to
-# force the CPU backend for a deterministic hosted run — the create / attach /
-# teardown / param-bridge / offscreen / resolve_resource / headless-Skia-render
-# gates all still run (81/85 asserts). The full-fidelity GPU lane runs in a
-# Pulp Tart VM (Apple Virtualization exposes Metal headless) — see
-# "Running the GPU lane in a Tart VM" in this file's trailing comment.
-#
-# SDK acquisition (the repo CANNOT build standalone — it does
-# find_package(Pulp CONFIG REQUIRED)):
-#   1. Restore an actions/cache keyed on the SDK version (vars.PULP_SDK_VERSION).
-#   2. On a miss, download vars.PULP_SDK_TARBALL_URL and verify its sha256
-#      against vars.PULP_SDK_TARBALL_SHA256 (a stale/wrong SDK is worse than a
-#      missing one — it yields believable-but-invalid CI).
-#   3. If neither a cache hit nor a URL exists, FAIL with a clear message telling
-#      the maintainer to publish/cache an SDK tarball (tools/package-sdk.sh).
-
 on:
   push:
     branches: [main]
   pull_request:
   workflow_dispatch:
 
-concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
-  macos:
+  macos-arm64:
     runs-on: macos-15
     env:
-      # Force-headless on hosted runners (no Metal). Remove in the Tart lane.
+      VELLUM_SDK_URL: https://github.com/Generous-Corp/vellum/releases/download/v0.2.6/vellum-sdk-0.2.6-darwin-arm64.tar.gz
+      PULP_SDK_URL: https://github.com/Generous-Corp/pulp/releases/download/v1.300.4/pulp-sdk-darwin-arm64.tar.gz
+      VELLUM_SDK_SHA256: a31cd335d70a03c1235a648e79d64263a7e5cf0708ef2389df64bd03cac66aee
+      PULP_SDK_SHA256: 4f92b3f87dbb419e269274f7014ada2b63ffa84ab43ff8a57e1570432f6c90bc
       PULP_EMBED_CI_NO_GPU: "1"
-      PULP_SDK_VERSION: ${{ vars.PULP_SDK_VERSION }}
-      PULP_SDK_TARBALL_URL: ${{ vars.PULP_SDK_TARBALL_URL }}
-      PULP_SDK_TARBALL_SHA256: ${{ vars.PULP_SDK_TARBALL_SHA256 }}
     steps:
       - uses: actions/checkout@v4
-
-      - name: Resolve SDK prefix
-        id: sdk
-        run: |
-          echo "prefix=${RUNNER_TEMP}/pulp-sdk" >> "$GITHUB_OUTPUT"
-
-      - name: Restore Pulp SDK cache
-        id: sdk-cache
-        uses: actions/cache@v4
-        with:
-          path: ${{ steps.sdk.outputs.prefix }}
-          key: pulp-sdk-${{ runner.os }}-${{ runner.arch }}-${{ env.PULP_SDK_VERSION || 'unset' }}
-
-      - name: Acquire Pulp SDK
-        if: steps.sdk-cache.outputs.cache-hit != 'true'
+      - name: Install published SDKs
+        shell: bash
         run: |
           set -euo pipefail
-          PREFIX="${{ steps.sdk.outputs.prefix }}"
-          if [ -z "${PULP_SDK_TARBALL_URL:-}" ]; then
-            echo "::error::No cached Pulp SDK and no PULP_SDK_TARBALL_URL set."
-            echo "::error::Publish a relocatable SDK tarball with tools/package-sdk.sh"
-            echo "::error::then set repo variables PULP_SDK_VERSION, PULP_SDK_TARBALL_URL,"
-            echo "::error::and PULP_SDK_TARBALL_SHA256 (Settings -> Secrets and variables -> Actions -> Variables)."
-            exit 1
-          fi
-          echo "Downloading SDK from ${PULP_SDK_TARBALL_URL}"
-          curl -fSL "${PULP_SDK_TARBALL_URL}" -o "${RUNNER_TEMP}/pulp-sdk.tar.gz"
-          if [ -n "${PULP_SDK_TARBALL_SHA256:-}" ]; then
-            echo "${PULP_SDK_TARBALL_SHA256}  ${RUNNER_TEMP}/pulp-sdk.tar.gz" | shasum -a 256 -c -
-          else
-            echo "::warning::PULP_SDK_TARBALL_SHA256 not set — skipping checksum verification (a stale SDK can produce invalid CI)."
-          fi
-          mkdir -p "${PREFIX}"
-          # The tarball unpacks to a single top-level pulp-sdk*/ dir. The
-          # official release asset uses 'pulp-sdk/' (which, extracted into
-          # RUNNER_TEMP, IS ${PREFIX}); a tools/package-sdk.sh tarball uses
-          # 'pulp-sdk-<version>/'. Flatten only when the inner dir differs from
-          # PREFIX — otherwise the SDK already sits at PREFIX and a self-copy
-          # would error.
-          tar xzf "${RUNNER_TEMP}/pulp-sdk.tar.gz" -C "${RUNNER_TEMP}"
-          inner="$(find "${RUNNER_TEMP}" -maxdepth 1 -type d -name 'pulp-sdk*' | head -1)"
-          if [ -n "${inner}" ] && [ "${inner}" != "${PREFIX}" ]; then
-            cp -a "${inner}/." "${PREFIX}/"
-          fi
-          test -f "${PREFIX}/lib/cmake/Pulp/PulpConfig.cmake" \
-            || { echo "::error::Unpacked SDK has no lib/cmake/Pulp/PulpConfig.cmake"; exit 1; }
-
-      - name: Verify SDK present
-        run: |
-          PREFIX="${{ steps.sdk.outputs.prefix }}"
-          test -f "${PREFIX}/lib/cmake/Pulp/PulpConfig.cmake" \
-            || { echo "::error::Pulp SDK not available at ${PREFIX} (cache miss + no tarball)."; exit 1; }
-          echo "SDK at ${PREFIX} (version $(cat "${PREFIX}/version.txt" 2>/dev/null || echo '?'))"
-
+          test -n "$VELLUM_SDK_URL" || { echo 'Vellum macOS arm64 SDK is not published'; exit 1; }
+          test -n "$PULP_SDK_URL" || { echo 'Pulp macOS arm64 SDK is not published'; exit 1; }
+          mkdir -p "$RUNNER_TEMP/vellum" "$RUNNER_TEMP/pulp"
+          curl -fL "$VELLUM_SDK_URL" -o "$RUNNER_TEMP/vellum.tar.gz"
+          curl -fL "$PULP_SDK_URL" -o "$RUNNER_TEMP/pulp.tar.gz"
+          curl -fL "https://github.com/Generous-Corp/vellum/releases/download/v0.2.6/SHA256SUMS" -o "$RUNNER_TEMP/vellum/SHA256SUMS"
+          curl -fL "https://github.com/Generous-Corp/pulp/releases/download/v1.300.4/SHA256SUMS" -o "$RUNNER_TEMP/pulp/SHA256SUMS"
+          (cd "$RUNNER_TEMP" && echo "$VELLUM_SDK_SHA256  vellum.tar.gz" | shasum -a 256 -c -)
+          (cd "$RUNNER_TEMP" && echo "$PULP_SDK_SHA256  pulp.tar.gz" | shasum -a 256 -c -)
+          test "$(grep '  vellum-sdk-0.2.6-darwin-arm64.tar.gz$' "$RUNNER_TEMP/vellum/SHA256SUMS" | awk '{print $1}')" = "$VELLUM_SDK_SHA256"
+          test "$(grep '  pulp-sdk-darwin-arm64.tar.gz$' "$RUNNER_TEMP/pulp/SHA256SUMS" | awk '{print $1}')" = "$PULP_SDK_SHA256"
+          tar xzf "$RUNNER_TEMP/vellum.tar.gz" -C "$RUNNER_TEMP/vellum"
+          tar xzf "$RUNNER_TEMP/pulp.tar.gz" -C "$RUNNER_TEMP/pulp"
       - name: Configure
-        run: |
-          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_PREFIX_PATH="${{ steps.sdk.outputs.prefix }}"
-
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$RUNNER_TEMP/vellum/sdk;$RUNNER_TEMP/pulp"
       - name: Build
-        run: cmake --build build -j"$(sysctl -n hw.ncpu)"
-
-      - name: Test (embed-smoke + frame-gate, headless/CPU)
+        run: cmake --build build
+      - name: Headless tests
         run: ctest --test-dir build -R 'embed-smoke|embed-frame-gate' --output-on-failure
 
-      - name: Upload render artifacts + ctest logs
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: embed-smoke-macos
-          path: |
-            /tmp/pulp-embed-*.png
-            /tmp/embed-*.png
-            build/Testing/Temporary/LastTest.log
-          if-no-files-found: ignore
+  windows-x64:
+    name: Windows x64 (Vellum SDK not published, non-blocking)
+    runs-on: windows-2025
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify published Pulp SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fL https://github.com/Generous-Corp/pulp/releases/download/v1.300.4/pulp-sdk-windows-x64.tar.gz -o "$RUNNER_TEMP/pulp-sdk-windows-x64.tar.gz"
+          curl -fL https://github.com/Generous-Corp/pulp/releases/download/v1.300.4/SHA256SUMS -o "$RUNNER_TEMP/SHA256SUMS"
+          grep '  pulp-sdk-windows-x64.tar.gz$' "$RUNNER_TEMP/SHA256SUMS" | (cd "$RUNNER_TEMP" && shasum -a 256 -c -)
+          test "$(grep '  pulp-sdk-windows-x64.tar.gz$' "$RUNNER_TEMP/SHA256SUMS" | awk '{print $1}')" = d2b14f40024672470444d3cc7998adead20f31a787dfe7b7ff8fe2b30e4eea29
+      - name: Vellum SDK gate
+        shell: bash
+        run: echo 'Vellum SDK for Windows x64 not published yet' && exit 1
 
-# ── Running the full GPU lane in a Tart VM ───────────────────────────────────
-# Hosted runners prove the dependency recipe + the headless render path. To run
-# the REAL GPU attach + live capture asserts, run the SAME build + ctest inside
-# a Pulp Tart golden VM where Apple Virtualization exposes Metal headless. From a
-# Pulp checkout on a CI host with the Tart lane (see Pulp's tart-ci skill and
-# docs/guides/local-ci.md):
-#
-#   # The golden bakes Skia + an installed Pulp SDK; clone, mount caches, build:
-#   tools/ci/tart-run-job.sh --repo <path-to-pulp-view-embed> \
-#     --cmd 'cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
-#              -DCMAKE_PREFIX_PATH="$PULP_SDK_DIR" && \
-#            cmake --build build -j && \
-#            ctest --test-dir build -R embed-smoke --output-on-failure'
-#
-# Do NOT set PULP_EMBED_CI_NO_GPU in the VM — that lane is where active_backend
-# resolves to GPU and the M1.3 / live-capture asserts run for real.
+  linux-x64:
+    name: Linux x64 (Vellum SDK not published, non-blocking)
+    runs-on: ubuntu-24.04
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify published Pulp SDK
+        run: |
+          set -euo pipefail
+          curl -fL https://github.com/Generous-Corp/pulp/releases/download/v1.300.4/pulp-sdk-linux-x64.tar.gz -o "$RUNNER_TEMP/pulp-sdk-linux-x64.tar.gz"
+          curl -fL https://github.com/Generous-Corp/pulp/releases/download/v1.300.4/SHA256SUMS -o "$RUNNER_TEMP/SHA256SUMS"
+          grep '  pulp-sdk-linux-x64.tar.gz$' "$RUNNER_TEMP/SHA256SUMS" | (cd "$RUNNER_TEMP" && sha256sum -c -)
+          test "$(grep '  pulp-sdk-linux-x64.tar.gz$' "$RUNNER_TEMP/SHA256SUMS" | awk '{print $1}')" = ec31319cc05ae110efdd3088ac6b17a7d4b66e143b9969df3ac626ca4b7f29b3
+      - name: Vellum SDK gate
+        run: echo 'Vellum SDK for Linux x64 not published yet' && exit 1

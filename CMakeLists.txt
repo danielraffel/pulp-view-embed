@@ -22,6 +22,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
 
+find_package(Vellum CONFIG REQUIRED)
 find_package(Pulp CONFIG REQUIRED)
 
 option(PULP_VIEW_EMBED_SHARED "Build the embedding ABI as a shared library" OFF)
@@ -32,6 +33,8 @@ else()
 endif()
 add_library(pulp_view_embed::pulp_view_embed ALIAS pulp_view_embed)
 
+target_compile_definitions(pulp_view_embed PRIVATE PULP_FORMAT_LEGACY_VIEW=0)
+
 set_target_properties(pulp_view_embed PROPERTIES
     VERSION ${PROJECT_VERSION}
     SOVERSION ${PROJECT_VERSION_MAJOR})
@@ -40,20 +43,21 @@ target_include_directories(pulp_view_embed PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
     $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
 
-# Pulp::view carries the materializer + PluginViewHost; the rest are the
-# subsystems the shim names directly. Skia comes transitively via Pulp::render.
-#
-# Pulp::view is PUBLIC because the native-view entry's public header
-# (pulp_view_embed_native.hpp) includes <pulp/view/view.hpp> — a consumer that
-# mounts a compiled View (the JUCE/iPlug2 adapters) must see the Pulp SDK headers
-# to compile it. Pulp::view's interface include dir is the whole SDK include
-# tree, so this one PUBLIC dep puts every pulp header on the consumer's path. The
-# C-ABI-only surface (pulp_view_embed.h) still includes no Pulp header, so a
-# pure-C-ABI consumer is unaffected. The other subsystems stay PRIVATE — their
-# symbols still propagate transitively from this static lib at the final link.
-target_link_libraries(pulp_view_embed PUBLIC Pulp::view)
-target_link_libraries(pulp_view_embed PRIVATE
-    Pulp::format Pulp::state Pulp::canvas Pulp::render)
+target_link_libraries(pulp_view_embed PUBLIC
+    Vellum::Runtime Vellum::Authoring Vellum::Foundation Vellum::Graphics
+    Vellum::Gpu Vellum::HostC Vellum::Value Vellum::ComponentAbi
+    Vellum::SkiaDawnProvider Vellum::DawnHeaders
+    Vellum::MirrorView_core Vellum::MirrorDesign_import Vellum::MirrorView_script)
+target_link_libraries(pulp_view_embed PRIVATE Pulp::format Pulp::state)
+
+# This library uses Vellum for every UI symbol. Pulp's legacy UI targets must
+# never enter the link interface, even when a broad Pulp SDK is on the path.
+get_target_property(_embed_link_deps pulp_view_embed LINK_LIBRARIES)
+foreach(_dep IN LISTS _embed_link_deps)
+    if(_dep MATCHES "(^|::)(view|canvas|render)($|>)")
+        message(FATAL_ERROR "pulp_view_embed must not link Pulp UI target ${_dep}")
+    endif()
+endforeach()
 
 if(APPLE)
     target_link_libraries(pulp_view_embed PRIVATE "-framework AppKit")
@@ -125,7 +129,6 @@ if(PULP_VIEW_EMBED_SHARED)
     # next to ours so the dist is relocatable. Resolved from the Pulp SDK that
     # find_package(Pulp) located.
     if(APPLE)
-        get_target_property(_pulp_sdk_dir Pulp::render INTERFACE_INCLUDE_DIRECTORIES)
         find_file(PULP_EMBED_WGPU_DYLIB
             NAMES libwgpu_native.dylib
             HINTS ${PULP_SDK_LIBRARY_DIR} ${PULP_SDK_DIR}/lib

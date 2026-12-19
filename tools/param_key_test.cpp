@@ -18,7 +18,7 @@
 #include "pulp_view_embed.h"
 #include "pulp_view_embed_native.hpp"
 
-#include <pulp/view/design_frame_view.hpp>
+#include <vellum/view/design_frame_view.hpp>
 
 #include <cmath>
 #include <cstdio>
@@ -105,10 +105,10 @@ constexpr float kW = 240.0f, kH = 80.0f;
 // view-space coords a mouse dispatch must use.
 constexpr float kActionX = 100.0f, kActionY = 4.0f, kActionW = 40.0f, kActionH = 20.0f;
 
-pulp::view::DesignFrameView* g_frame = nullptr;  // borrowed; owned by the view tree
+::vellum::view::DesignFrameView* g_frame = nullptr;  // borrowed; owned by the view tree
 
-std::unique_ptr<pulp::view::View> makeView() {
-    using El = pulp::view::DesignFrameElement;
+std::unique_ptr<::vellum::view::View> makeView() {
+    using El = ::vellum::view::DesignFrameElement;
     auto knob = [](float cx, float value, std::string key) {
         El e;
         e.kind = El::Kind::knob;
@@ -129,7 +129,7 @@ std::unique_ptr<pulp::view::View> makeView() {
     const std::string svg =
         R"(<svg width="240" height="80" xmlns="http://www.w3.org/2000/svg">)"
         R"(<rect x="0" y="0" width="240" height="80" fill="#222"/></svg>)";
-    auto view = std::make_unique<pulp::view::DesignFrameView>(svg, std::move(els));
+    auto view = std::make_unique<::vellum::view::DesignFrameView>(svg, std::move(els));
     // Opt the action button into the host channel — OFF by default in the SDK.
     // This is the NATIVE lane, so arming it here is what a view's author does in
     // their own factory, not a reach-around the fixture needs. The imported lane,
@@ -150,10 +150,10 @@ std::unique_ptr<pulp::view::View> makeView() {
 constexpr float kChoiceX = 0.0f, kChoiceY = 0.0f, kChoiceW = kW, kChoiceH = kH;
 constexpr int   kChoiceOptions = 3;
 
-pulp::view::DesignFrameView* g_choice_frame = nullptr;  // borrowed; owned by the tree
+::vellum::view::DesignFrameView* g_choice_frame = nullptr;  // borrowed; owned by the tree
 
-std::unique_ptr<pulp::view::View> makeChoiceView() {
-    using El = pulp::view::DesignFrameElement;
+std::unique_ptr<::vellum::view::View> makeChoiceView() {
+    using El = ::vellum::view::DesignFrameElement;
     El tabs;
     tabs.kind = El::Kind::tab_group;
     tabs.x = kChoiceX; tabs.y = kChoiceY; tabs.w = kChoiceW; tabs.h = kChoiceH;
@@ -164,7 +164,7 @@ std::unique_ptr<pulp::view::View> makeChoiceView() {
     const std::string svg =
         R"(<svg width="240" height="80" xmlns="http://www.w3.org/2000/svg">)"
         R"(<rect x="0" y="0" width="240" height="80" fill="#222"/></svg>)";
-    auto view = std::make_unique<pulp::view::DesignFrameView>(svg, std::vector<El>{tabs});
+    auto view = std::make_unique<::vellum::view::DesignFrameView>(svg, std::vector<El>{tabs});
     g_choice_frame = view.get();
     return view;
 }
@@ -424,10 +424,10 @@ void testChoiceScalesByHostStepCount() {
 // host->UI sync, which is the path a readout actually takes.
 constexpr int kLabelIdx = 1;  // the value_label's element index in makeLabelView
 
-pulp::view::DesignFrameView* g_label_frame = nullptr;  // borrowed; owned by the tree
+::vellum::view::DesignFrameView* g_label_frame = nullptr;  // borrowed; owned by the tree
 
-std::unique_ptr<pulp::view::View> makeLabelView() {
-    using El = pulp::view::DesignFrameElement;
+std::unique_ptr<::vellum::view::View> makeLabelView() {
+    using El = ::vellum::view::DesignFrameElement;
     El k;
     k.kind = El::Kind::knob;
     k.cx = 60.0f; k.cy = 40.0f; k.hit_radius = 18.0f;
@@ -447,7 +447,7 @@ std::unique_ptr<pulp::view::View> makeLabelView() {
     const std::string svg =
         R"(<svg width="240" height="80" xmlns="http://www.w3.org/2000/svg">)"
         R"(<rect x="0" y="0" width="240" height="80" fill="#222"/></svg>)";
-    auto view = std::make_unique<pulp::view::DesignFrameView>(svg, std::move(els));
+    auto view = std::make_unique<::vellum::view::DesignFrameView>(svg, std::move(els));
     g_label_frame = view.get();
     return view;
 }

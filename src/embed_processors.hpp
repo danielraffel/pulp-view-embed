@@ -1,13 +1,13 @@
-// embed_processors.hpp — the two pulp::format::Processor facades the embed shim
-// hands to ViewBridge. PRIVATE to the pulp_view_embed library target (not in the
+// embed_processors.hpp , the two pulp::format::Processor facades the embed shim
+// hands to EmbedViewBridge. PRIVATE to the pulp_view_embed library target (not in the
 // install set): split out of pulp_view_embed.cpp purely to separate the
 // "what view tree do we build" concern from the "how does the C ABI drive it"
-// surface. Both classes are fully self-contained — they name only pulp:: + std
-// types, never PulpEmbedView or the shim's free helpers — so this is a pure code
+// surface. Both classes are fully self-contained , they name only pulp:: + std
+// types, never PulpEmbedView or the shim's free helpers , so this is a pure code
 // move with no behavior change.
 //
-//   EmbedProcessor          — DesignIR materialized into a native view tree.
-//   EmbedScriptedProcessor  — an importer JS bundle (ui.js) run through the same
+//   EmbedProcessor          , DesignIR materialized into a native view tree.
+//   EmbedScriptedProcessor  , an importer JS bundle (ui.js) run through the same
 //                             ScriptedUiSession + WidgetBridge pipeline as the
 //                             importer's --validate render and real GPU plugins.
 #ifndef PULP_VIEW_EMBED_PROCESSORS_HPP
@@ -17,11 +17,12 @@
 
 #include <pulp/format/processor.hpp>
 #include <pulp/state/store.hpp>
-#include <pulp/view/design_import.hpp>
-#include <pulp/view/design_ir.hpp>
-#include <pulp/view/scripted_ui.hpp>
-#include <pulp/view/theme.hpp>
-#include <pulp/view/view.hpp>
+#include <pulp/vellum/view_processor.hpp>
+#include <vellum/view/design_import.hpp>
+#include <vellum/view/design_ir.hpp>
+#include <vellum/view/scripted_ui.hpp>
+#include <vellum/view/theme.hpp>
+#include <vellum/view/view.hpp>
 
 #include <cstdlib>
 #include <filesystem>
@@ -37,12 +38,12 @@
 
 namespace pulp::embed::shim {
 
-// Minimal inert processor: it exists only to satisfy ViewBridge's
+// Minimal inert processor: it exists only to satisfy EmbedViewBridge's
 // (Processor&, StateStore&) contract and to hand the materialized DesignIR
 // view tree to the bridge via create_view(). No audio ever runs.
-class EmbedProcessor final : public pulp::format::Processor {
+class EmbedProcessor final : public pulp::vellum::ViewProcessor<> {
 public:
-    EmbedProcessor(pulp::view::DesignIR ir, pulp::format::ViewSize size)
+    EmbedProcessor(::vellum::view::DesignIR ir, pulp::format::ViewSize size)
         : ir_(std::move(ir)), size_(size) {}
 
     pulp::format::PluginDescriptor descriptor() const override {
@@ -63,9 +64,9 @@ public:
 
     pulp::format::ViewSize view_size() const override { return size_; }
 
-    std::unique_ptr<pulp::view::View> create_view() override {
-        pulp::view::NativeMaterializeOptions opts;
-        return pulp::view::build_native_view_tree(ir_, ir_.asset_manifest, opts);
+    std::unique_ptr<::vellum::view::View> create_view() override {
+        ::vellum::view::NativeMaterializeOptions opts;
+        return ::vellum::view::build_native_view_tree(ir_, ir_.asset_manifest, opts);
     }
 
     // Faithful-vector binding keys for every element that carries a host
@@ -74,11 +75,11 @@ public:
     // element i. Which kinds those are is host_param_kind()'s answer, shared with
     // the native lane. Key is the source node id (the importer's "binding key");
     // falls back to a stable synthetic "<kind>:<element index>" when the source
-    // carried none. The skipped kinds stay in-view and interactive — they are
+    // carried none. The skipped kinds stay in-view and interactive , they are
     // simply not host parameters.
     std::vector<std::pair<int, std::string>> faithful_element_keys() const {
         std::vector<std::pair<int, std::string>> out;
-        const pulp::view::IRNode* frame = find_faithful_node(ir_.root);
+        const ::vellum::view::IRNode* frame = find_faithful_node(ir_.root);
         if (!frame) return out;
         for (int i = 0; i < static_cast<int>(frame->interactive_elements.size()); ++i) {
             const auto& e = frame->interactive_elements[static_cast<size_t>(i)];
@@ -92,7 +93,7 @@ public:
     }
 
     // Per-element metadata for the faithful lane (ABI v5 pulp_embed_param_info),
-    // derived from the IRInteractiveElement the materializer already carries — no
+    // derived from the IRInteractiveElement the materializer already carries , no
     // pulp-core change needed. Index matches faithful_element_keys() / the
     // DesignFrameView element order. Choice controls (dropdown/tab/stepper) are
     // discrete; their default is selected_index normalized over the option span.
@@ -105,13 +106,13 @@ public:
         std::string label;  // §2.1 design caption (IRInteractiveElement.label); "" if none
     };
     // text_field elements (skipped by faithful_element_keys, which only covers
-    // normalized params) — for the ABI v6 string bridge. (index, key) in frame
+    // normalized params) , for the ABI v6 string bridge. (index, key) in frame
     // element order; key is the source node id, else a synthetic "text:i".
     std::vector<std::pair<int, std::string>> faithful_text_field_keys() const {
         std::vector<std::pair<int, std::string>> out;
-        const pulp::view::IRNode* frame = find_faithful_node(ir_.root);
+        const ::vellum::view::IRNode* frame = find_faithful_node(ir_.root);
         if (!frame) return out;
-        using K = pulp::view::InteractiveElementKind;
+        using K = ::vellum::view::InteractiveElementKind;
         for (int i = 0; i < static_cast<int>(frame->interactive_elements.size()); ++i) {
             const auto& e = frame->interactive_elements[static_cast<size_t>(i)];
             if (e.kind != K::text_field) continue;
@@ -124,7 +125,7 @@ public:
 
     std::vector<FaithfulMeta> faithful_element_metas() const {
         std::vector<FaithfulMeta> out;
-        const pulp::view::IRNode* frame = find_faithful_node(ir_.root);
+        const ::vellum::view::IRNode* frame = find_faithful_node(ir_.root);
         if (!frame) return out;
         for (int i = 0; i < static_cast<int>(frame->interactive_elements.size()); ++i) {
             const auto& e = frame->interactive_elements[static_cast<size_t>(i)];
@@ -151,31 +152,31 @@ public:
     }
 
     // The parsed DesignIR (asset local_paths already rewritten to absolute by
-    // resolve_asset_paths) — for the missing-render-asset query (ABI v7).
-    const pulp::view::DesignIR& ir() const { return ir_; }
+    // resolve_asset_paths) , for the missing-render-asset query (ABI v7).
+    const ::vellum::view::DesignIR& ir() const { return ir_; }
 
 private:
-    static const pulp::view::IRNode* find_faithful_node(const pulp::view::IRNode& n) {
-        if (n.render_mode == pulp::view::NodeRenderMode::faithful_svg) return &n;
+    static const ::vellum::view::IRNode* find_faithful_node(const ::vellum::view::IRNode& n) {
+        if (n.render_mode == ::vellum::view::NodeRenderMode::faithful_svg) return &n;
         for (const auto& c : n.children)
             if (const auto* f = find_faithful_node(c)) return f;
         return nullptr;
     }
 
-    pulp::view::DesignIR ir_;
+    ::vellum::view::DesignIR ir_;
     pulp::format::ViewSize size_;
 };
 
 // Native-view processor: wraps a host-supplied factory that builds a hand-coded
-// pulp::view::View tree (e.g. a DesignFrameView subclass) — no DesignIR, no
 // ui.js. The factory runs once, when ViewBridge calls create_view(). This is the
+// ui.js. The factory runs once, when EmbedViewBridge calls create_view(). This is the
 // foreign-host "bring your own compiled View" lane: the view's DesignFrameView
 // elements that carry a non-empty param_key bind to host parameters through the
 // SAME string-key↔host bridge the importer lanes use (build_param_bridge reads
 // the keys off the live view rather than a DesignIR). No audio ever runs.
-class EmbedNativeViewProcessor final : public pulp::format::Processor {
+class EmbedNativeViewProcessor final : public pulp::vellum::ViewProcessor<> {
 public:
-    using ViewFactory = std::function<std::unique_ptr<pulp::view::View>()>;
+    using ViewFactory = std::function<std::unique_ptr<::vellum::view::View>()>;
 
     EmbedNativeViewProcessor(ViewFactory factory, pulp::format::ViewSize size)
         : factory_(std::move(factory)), size_(size) {}
@@ -198,10 +199,10 @@ public:
 
     pulp::format::ViewSize view_size() const override { return size_; }
 
-    // ViewBridge::open() calls this exactly once and owns the result. A null
+    // EmbedViewBridge::open() calls this exactly once and owns the result. A null
     // factory (or one that returns null) yields an empty tree; the create path
     // reports PULP_EMBED_ERR_MATERIALIZE, same as an empty DesignIR.
-    std::unique_ptr<pulp::view::View> create_view() override {
+    std::unique_ptr<::vellum::view::View> create_view() override {
         return factory_ ? factory_() : nullptr;
     }
 
@@ -220,10 +221,10 @@ private:
 //
 // Ownership/lifetime: this processor owns the root View and the
 // ScriptedUiSession (which holds `View&`). create_view() hands the root to the
-// ViewBridge by transferring the unique_ptr — the View object is unmoved, so
 // the session's reference stays valid. active_scripted_ui() lets ViewBridge
+// the session's reference stays valid. active_scripted_ui() lets EmbedViewBridge
 // (and the shim's GPU-surface handoff) reach the session.
-class EmbedScriptedProcessor final : public pulp::format::Processor {
+class EmbedScriptedProcessor final : public pulp::vellum::ViewProcessor<> {
 public:
     EmbedScriptedProcessor(std::filesystem::path script_path,
                            std::filesystem::path bundle_dir,
@@ -270,10 +271,10 @@ public:
     // Build the root + scripted session and load the bundle. Throws on load
     // failure so the create path reports a precise error.
     void load_or_throw() {
-        root_ = std::make_unique<pulp::view::View>();
-        root_->set_theme(pulp::view::Theme::dark());
-        root_->flex().direction = pulp::view::FlexDirection::column;
-        // Tag the root so the host auto-selects the GPU PluginViewHost — the
+        root_ = std::make_unique<::vellum::view::View>();
+        root_->set_theme(::vellum::view::Theme::dark());
+        root_->flex().direction = ::vellum::view::FlexDirection::column;
+        // Tag the root so the host auto-selects the GPU PluginViewHost , the
         // scripted UI paints through the Skia/Dawn pipeline. Mirrors
         // pulp::format::build_editor_ui().
         root_->set_requires_gpu_host(true);
@@ -301,17 +302,17 @@ public:
         // (wire_scripted_session_to_host). The watcher watches the script that
         // is loaded, so in dev mode we load the ORIGINAL ui.js directly (the
         // file the developer edits) rather than the temp asset-resolver wrapper
-        // — dev bundles should therefore use the importer's default absolute
+        // , dev bundles should therefore use the importer's default absolute
         // asset paths (a portabilized relative bundle resolves assets via the
         // wrapper, which is the production path). See the README dev-loop guide.
         const bool dev_hot_reload = std::getenv("PULP_EMBED_HOT_RELOAD") != nullptr;
         effective_script_ = dev_hot_reload ? script_path_ : build_effective_script();
 
-        pulp::view::ScriptedUiOptions options;
+        ::vellum::view::ScriptedUiOptions options;
         options.script_path = effective_script_;
         options.enable_hot_reload = dev_hot_reload;
         options.enable_theme_reload = dev_hot_reload;
-        session_ = std::make_unique<pulp::view::ScriptedUiSession>(*root_, store_, std::move(options));
+        session_ = std::make_unique<::vellum::view::ScriptedUiSession>(*root_, scripted_store_, std::move(options));
 
         std::string err;
         if (!session_->load(&err)) {
@@ -319,14 +320,14 @@ public:
         }
     }
 
-    std::unique_ptr<pulp::view::View> create_view() override {
-        // ViewBridge::open() calls this once. Transfer the already-built root;
+    std::unique_ptr<::vellum::view::View> create_view() override {
+        // EmbedViewBridge::open() calls this once. Transfer the already-built root;
         // the session keeps its View& valid (the object is not moved).
         return std::move(root_);
     }
 
-    pulp::view::ScriptedUiSession* active_scripted_ui() override { return session_.get(); }
-    const pulp::view::ScriptedUiSession* active_scripted_ui() const override { return session_.get(); }
+    ::vellum::view::ScriptedUiSession* active_scripted_ui() { return session_.get(); }
+    const ::vellum::view::ScriptedUiSession* active_scripted_ui() const { return session_.get(); }
 
     // Reload the scripted UI in place (pulp_embed_reload_bundle). With an empty
     // new_bundle_dir, reload the current bundle (picks up edits to its ui.js);
@@ -347,8 +348,8 @@ public:
     }
 
     // Destroy the scripted session (and its WidgetBridge) while the root View
-    // it references is still alive. MUST be called before the ViewBridge closes
-    // (which destroys the root) — the WidgetBridge destructor touches root_,
+    // it references is still alive. MUST be called before the EmbedViewBridge closes
+    // (which destroys the root) , the WidgetBridge destructor touches root_,
     // so destroying it after the View is freed is a use-after-free. The shim's
     // teardown calls this first; see pulp_embed_destroy().
     void release_session() { session_.reset(); }
@@ -433,8 +434,9 @@ private:
     std::vector<std::pair<std::string, std::string>> asset_overrides_;
     pulp::format::ViewSize size_;
     pulp::state::StateStore store_;  // session needs a store for bindings
-    std::unique_ptr<pulp::view::View> root_;
-    std::unique_ptr<pulp::view::ScriptedUiSession> session_;
+    ::vellum::state::StateStore scripted_store_;
+    std::unique_ptr<::vellum::view::View> root_;
+    std::unique_ptr<::vellum::view::ScriptedUiSession> session_;
 };
 
 }  // namespace pulp::embed::shim

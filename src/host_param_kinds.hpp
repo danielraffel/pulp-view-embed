@@ -13,8 +13,8 @@
 #ifndef PULP_VIEW_EMBED_HOST_PARAM_KINDS_HPP
 #define PULP_VIEW_EMBED_HOST_PARAM_KINDS_HPP
 
-#include <pulp/view/design_frame_view.hpp>
-#include <pulp/view/design_ir.hpp>
+#include <vellum/view/design_frame_view.hpp>
+#include <vellum/view/design_ir.hpp>
 
 namespace pulp::embed::shim {
 
@@ -47,8 +47,8 @@ struct HostParamKind {
 // swap, action, and an unregistered custom. Binding any of them anyway publishes
 // a host parameter that can never be read or written — the phantom this table
 // exists to prevent — and shifts the index of every real parameter behind it.
-constexpr HostParamKind host_param_kind(pulp::view::DesignFrameElement::Kind k) {
-    using K = pulp::view::DesignFrameElement::Kind;
+constexpr HostParamKind host_param_kind(::vellum::view::DesignFrameElement::Kind k) {
+    using K = ::vellum::view::DesignFrameElement::Kind;
     switch (k) {
         case K::knob:       return {"knob", false};
         case K::fader:      return {"fader", false};
@@ -76,10 +76,10 @@ constexpr HostParamKind host_param_kind(pulp::view::DesignFrameElement::Kind k) 
 // kinds as knobs. Should one slip through anyway, both switches fall back to a
 // NON-binding answer, so the failure mode is a missing parameter — visibly
 // absent — rather than a phantom one that looks real and can never be driven.
-constexpr pulp::view::DesignFrameElement::Kind to_frame_kind(
-    pulp::view::InteractiveElementKind k) {
-    using I = pulp::view::InteractiveElementKind;
-    using K = pulp::view::DesignFrameElement::Kind;
+constexpr ::vellum::view::DesignFrameElement::Kind to_frame_kind(
+    ::vellum::view::InteractiveElementKind k) {
+    using I = ::vellum::view::InteractiveElementKind;
+    using K = ::vellum::view::DesignFrameElement::Kind;
     switch (k) {
         case I::knob:        return K::knob;
         case I::fader:       return K::fader;
@@ -97,7 +97,7 @@ constexpr pulp::view::DesignFrameElement::Kind to_frame_kind(
     return K::custom;
 }
 
-constexpr HostParamKind host_param_kind(pulp::view::InteractiveElementKind k) {
+constexpr HostParamKind host_param_kind(::vellum::view::InteractiveElementKind k) {
     return host_param_kind(to_frame_kind(k));
 }
 

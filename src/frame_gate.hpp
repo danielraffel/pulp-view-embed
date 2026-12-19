@@ -19,18 +19,18 @@
 
 #include <cstddef>
 
-#include <pulp/view/frame_clock.hpp>
-#include <pulp/view/view.hpp>
+#include <vellum/view/frame_clock.hpp>
+#include <vellum/view/view.hpp>
 
 // The SDK promoted the hosts' private view_needs_continuous_frames() walk to a
-// shared pulp::view::needs_continuous_frames(). Prefer it when the pinned SDK
+// shared ::vellum::view::needs_continuous_frames(). Prefer it when the pinned SDK
 // exports it: it additionally catches widget-level animation (knob hover glow,
 // time-driven shaders, running CSS animations) that is NOT a FrameClock
 // subscriber. Older pinned SDKs fall back to the frame-clock/layout signals,
 // which are complete for GPU-backed embeds (the host display-link independently
 // repaints widget animation there) and the intended target of the gate.
-#if __has_include(<pulp/view/continuous_frames.hpp>)
-#include <pulp/view/continuous_frames.hpp>
+#if __has_include(<vellum/view/continuous_frames.hpp>)
+#include <vellum/view/continuous_frames.hpp>
 #define PULP_EMBED_HAS_CONTINUOUS_FRAMES 1
 #else
 #define PULP_EMBED_HAS_CONTINUOUS_FRAMES 0
@@ -41,7 +41,7 @@ namespace pulp::embed {
 // A pending layout pass anywhere in the tree needs a paint. View::layout_dirty()
 // is set on the RECEIVER of invalidate_layout(), not propagated to the root, so a
 // root-only check would miss a dirty descendant — walk the subtree.
-inline bool subtree_layout_dirty(pulp::view::View* v) {
+inline bool subtree_layout_dirty(::vellum::view::View* v) {
     if (!v) return false;
     if (v->layout_dirty()) return true;
     for (std::size_t i = 0; i < v->child_count(); ++i)
@@ -54,10 +54,10 @@ inline bool subtree_layout_dirty(pulp::view::View* v) {
 // reason about). `root` is the embed's root view (v->bridge->view()); the host
 // installs+ticks a FrameClock on it, and View::frame_clock() walks up the parent
 // chain, so this resolves the installed clock for any node in the tree.
-inline bool embed_view_needs_frame(pulp::view::View* root) {
+inline bool embed_view_needs_frame(::vellum::view::View* root) {
     if (!root) return true;
 #if PULP_EMBED_HAS_CONTINUOUS_FRAMES
-    if (pulp::view::needs_continuous_frames(root)) return true;
+    if (::vellum::view::needs_continuous_frames(root)) return true;
 #endif
     if (auto* fc = root->frame_clock(); fc && fc->has_active_subscribers())
         return true;
