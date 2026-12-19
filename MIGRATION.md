@@ -1,7 +1,7 @@
 # Adapter migration
 
 The embed C ABI is unchanged. The C++ native-view factory now returns
-`std::unique_ptr<::vellum::view::View>` from
+`std::unique_ptr<vellum::view::View>` from
 `include/pulp_view_embed_native.hpp`.
 
 ## JUCE
@@ -11,9 +11,11 @@ format and state. Add both prefixes to `CMAKE_PREFIX_PATH`. Include the Vellum
 view headers for native editor classes. Do not link `Pulp::view`, `Pulp::canvas`,
 or `Pulp::render`.
 
-Replace native factories returning `std::unique_ptr<::vellum::view::View>` with
-`std::unique_ptr<::vellum::view::View>`. The parent handle passed to the C ABI
-remains the platform handle supplied by JUCE.
+Replace native factories returning `std::unique_ptr<pulp::view::View>` with
+`std::unique_ptr<vellum::view::View>`, and include `<vellum/view/...>` instead
+of `<pulp/view/...>`. Import designs with `vellum import` instead of
+`pulp import-design`. The parent handle passed to the C ABI remains the
+platform handle supplied by JUCE.
 
 ## iPlug2
 

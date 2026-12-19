@@ -8,7 +8,7 @@ on:
 
 jobs:
   macos-arm64:
-    runs-on: macos-14
+    runs-on: macos-15
     env:
       VELLUM_SDK_URL: https://github.com/Generous-Corp/vellum/releases/download/v0.2.6/vellum-sdk-0.2.6-darwin-arm64.tar.gz
       PULP_SDK_URL: https://github.com/Generous-Corp/pulp/releases/download/v1.300.4/pulp-sdk-darwin-arm64.tar.gz
@@ -42,7 +42,9 @@ jobs:
         run: ctest --test-dir build -R 'embed-smoke|embed-frame-gate' --output-on-failure
 
   windows-x64:
+    name: Windows x64 (Vellum SDK not published, non-blocking)
     runs-on: windows-2025
+    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
       - name: Verify published Pulp SDK
@@ -58,7 +60,9 @@ jobs:
         run: echo 'Vellum SDK for Windows x64 not published yet' && exit 1
 
   linux-x64:
+    name: Linux x64 (Vellum SDK not published, non-blocking)
     runs-on: ubuntu-24.04
+    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
       - name: Verify published Pulp SDK

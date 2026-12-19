@@ -8,17 +8,20 @@ All calls come from the host UI thread. Failures return a `PulpEmbedResult`, wit
 
 | Entry point | Input | Use it for |
 |---|---|---|
-| `pulp_embed_create_from_ui_bundle` | A bundle directory (`ui.js` plus `assets/`) from `pulp import-design --emit js` | Pixel-faithful rendering of an imported design |
-| `pulp_embed_create_from_design_json`, `_str` | A DesignIR JSON file or string | A lighter native-widget render |
+| `pulp_embed_create_from_design_json`, `_str` | A DesignIR JSON file or string, as written by `vellum import` | Importing a design from Figma or a similar tool |
+| `pulp_embed_create_from_ui_bundle` | A bundle directory (`ui.js` plus `assets/`) from Pulp's `pulp import-design --emit js` | Bundles you already have. Vellum's importer does not write them |
 | `pulp_embed_create_offscreen` | Either of the above, without a parent window | Hosts that composite the frames themselves |
 
-Generate a bundle with the importer:
+Import a design with Vellum's importer, from the Vellum SDK's `vellum` command:
 
 ```bash
-pulp import-design --from figma-plugin --file scene.pulp.json --emit js --output bundle/ui.js
+vellum create ui-project --directory ui-project --no-verify
+vellum import --project ui-project --source-type figma-plugin scene.pulp.json --as main
 ```
 
-The importer writes absolute asset paths into `ui.js`. For a bundle that moves between machines, rewrite them to the relative `assets/<file>` form:
+The DesignIR is written to `ui-project/design/ir/sources/main.designir.json`. Re-run `vellum reimport --project ui-project --source scene.pulp.json` to pick up design changes.
+
+A `ui.js` bundle from Pulp's importer writes absolute asset paths. For a bundle that moves between machines, rewrite them to the relative `assets/<file>` form:
 
 ```bash
 perl -0pi -e "s{(['\"])(?:/[^'\"]*?/)?assets/([^'\"]+)\1}{\${1}assets/\${2}\${1}}g" bundle/ui.js

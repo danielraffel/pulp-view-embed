@@ -30,17 +30,16 @@ python3 <pulp>/tools/import-design/figma_rest_export.py \
   --url 'https://www.figma.com/design/KCKIyZoWXjde6qVNCm4qPa/Untitled?node-id=3-42' \
   --out figma-vst-style/scene.pulp.json
 
-# 2. Convert the envelope to DesignIR JSON (baked lane).
-<pulp>/build/tools/cli/pulp-cpp import-design --from figma-plugin \
-  --file figma-vst-style/scene.pulp.json \
-  --emit ir-json --mode baked --output figma-vst-style/design.ir.json --no-tokens
-# Expect: 16 root children, 32 assets.
+# 2. Convert the envelope to DesignIR JSON with Vellum's importer.
+vellum create ui-project --directory ui-project --no-verify
+vellum import --project ui-project --source-type figma-plugin \
+  figma-vst-style/scene.pulp.json --as main
+cp ui-project/design/ir/sources/main.designir.json figma-vst-style/design.ir.json
 ```
+
+The checked-in `design.ir.json` files were written by Pulp's earlier importer. The reader accepts both that layout and the canonical one Vellum writes.
 
 Notes:
 - `node-id=3-42` in the URL is Figma node `3:42`; the frame is named "VST Style".
-- The baked ir-json lane requires the importer fix in the seam branch
-  (`fix(import-design): keep figma-plugin tree + assets on the baked emit lane`).
-  Older `pulp` builds drop the tree/assets on this lane.
 - `scene.pulp.json` + `assets/` are the raw export; `design.ir.json` is the
   embed SDK's actual input.

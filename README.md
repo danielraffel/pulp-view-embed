@@ -39,13 +39,20 @@ Using it from a host:
 ```c
 PulpEmbedDesc desc = { /* size, scale, host callbacks */ };
 PulpEmbedView* view = NULL;
-pulp_embed_create_from_ui_bundle(&desc, "imported-ui", &view);
+pulp_embed_create_from_design_json(&desc, "ui-project/design/ir/sources/main.designir.json", &view);
 pulp_embed_attach(view, parent);   // NSView*, HWND or X11 Window
 pulp_embed_tick(view);             // from your editor timer
 pulp_embed_destroy(view);
 ```
 
-Create the bundle with `pulp import-design --emit js`, then map the keys from `pulp_embed_param_key` to your parameters.
+Import the design with Vellum's importer, then map the keys from `pulp_embed_param_key` to your parameters:
+
+```bash
+vellum create ui-project --directory ui-project --no-verify
+vellum import --project ui-project --source-type figma-plugin scene.pulp.json --as main
+```
+
+The design is written to `ui-project/design/ir/sources/main.designir.json`. See [docs/abi-reference.md](docs/abi-reference.md) for the other create paths.
 
 ## How it works
 
