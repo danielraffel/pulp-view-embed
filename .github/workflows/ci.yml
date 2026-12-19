@@ -10,10 +10,11 @@ jobs:
   macos-arm64:
     runs-on: macos-14
     env:
-      VELLUM_SDK_URL: ${{ vars.VELLUM_SDK_MACOS_ARM64_URL }}
-      PULP_SDK_URL: ${{ vars.PULP_SDK_MACOS_ARM64_URL }}
-      VELLUM_SDK_SHA256: ${{ vars.VELLUM_SDK_MACOS_ARM64_SHA256 }}
-      PULP_SDK_SHA256: ${{ vars.PULP_SDK_MACOS_ARM64_SHA256 }}
+      VELLUM_SDK_URL: https://github.com/Generous-Corp/vellum/releases/download/v0.2.6/vellum-sdk-0.2.6-darwin-arm64.tar.gz
+      PULP_SDK_URL: https://github.com/Generous-Corp/pulp/releases/download/v1.300.4/pulp-sdk-darwin-arm64.tar.gz
+      VELLUM_SDK_SHA256: a31cd335d70a03c1235a648e79d64263a7e5cf0708ef2389df64bd03cac66aee
+      PULP_SDK_SHA256: 4f92b3f87dbb419e269274f7014ada2b63ffa84ab43ff8a57e1570432f6c90bc
+      PULP_EMBED_CI_NO_GPU: "1"
     steps:
       - uses: actions/checkout@v4
       - name: Install published SDKs
@@ -25,10 +26,12 @@ jobs:
           mkdir -p "$RUNNER_TEMP/vellum" "$RUNNER_TEMP/pulp"
           curl -fL "$VELLUM_SDK_URL" -o "$RUNNER_TEMP/vellum.tar.gz"
           curl -fL "$PULP_SDK_URL" -o "$RUNNER_TEMP/pulp.tar.gz"
-          curl -fL "${VELLUM_SDK_URL%/*}/SHA256SUMS" -o "$RUNNER_TEMP/vellum/SHA256SUMS"
+          curl -fL "https://github.com/Generous-Corp/vellum/releases/download/v0.2.6/SHA256SUMS" -o "$RUNNER_TEMP/vellum/SHA256SUMS"
+          curl -fL "https://github.com/Generous-Corp/pulp/releases/download/v1.300.4/SHA256SUMS" -o "$RUNNER_TEMP/pulp/SHA256SUMS"
           (cd "$RUNNER_TEMP" && echo "$VELLUM_SDK_SHA256  vellum.tar.gz" | shasum -a 256 -c -)
           (cd "$RUNNER_TEMP" && echo "$PULP_SDK_SHA256  pulp.tar.gz" | shasum -a 256 -c -)
-          grep "$(basename "$VELLUM_SDK_URL")" "$RUNNER_TEMP/vellum/SHA256SUMS" | (cd "$RUNNER_TEMP" && shasum -a 256 -c -)
+          test "$(grep '  vellum-sdk-0.2.6-darwin-arm64.tar.gz$' "$RUNNER_TEMP/vellum/SHA256SUMS" | awk '{print $1}')" = "$VELLUM_SDK_SHA256"
+          test "$(grep '  pulp-sdk-darwin-arm64.tar.gz$' "$RUNNER_TEMP/pulp/SHA256SUMS" | awk '{print $1}')" = "$PULP_SDK_SHA256"
           tar xzf "$RUNNER_TEMP/vellum.tar.gz" -C "$RUNNER_TEMP/vellum"
           tar xzf "$RUNNER_TEMP/pulp.tar.gz" -C "$RUNNER_TEMP/pulp"
       - name: Configure
@@ -42,6 +45,14 @@ jobs:
     runs-on: windows-2025
     steps:
       - uses: actions/checkout@v4
+      - name: Verify published Pulp SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fL https://github.com/Generous-Corp/pulp/releases/download/v1.300.4/pulp-sdk-windows-x64.tar.gz -o "$RUNNER_TEMP/pulp-sdk-windows-x64.tar.gz"
+          curl -fL https://github.com/Generous-Corp/pulp/releases/download/v1.300.4/SHA256SUMS -o "$RUNNER_TEMP/SHA256SUMS"
+          grep '  pulp-sdk-windows-x64.tar.gz$' "$RUNNER_TEMP/SHA256SUMS" | (cd "$RUNNER_TEMP" && shasum -a 256 -c -)
+          test "$(grep '  pulp-sdk-windows-x64.tar.gz$' "$RUNNER_TEMP/SHA256SUMS" | awk '{print $1}')" = d2b14f40024672470444d3cc7998adead20f31a787dfe7b7ff8fe2b30e4eea29
       - name: Vellum SDK gate
         shell: bash
         run: echo 'Vellum SDK for Windows x64 not published yet' && exit 1
@@ -50,5 +61,12 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+      - name: Verify published Pulp SDK
+        run: |
+          set -euo pipefail
+          curl -fL https://github.com/Generous-Corp/pulp/releases/download/v1.300.4/pulp-sdk-linux-x64.tar.gz -o "$RUNNER_TEMP/pulp-sdk-linux-x64.tar.gz"
+          curl -fL https://github.com/Generous-Corp/pulp/releases/download/v1.300.4/SHA256SUMS -o "$RUNNER_TEMP/SHA256SUMS"
+          grep '  pulp-sdk-linux-x64.tar.gz$' "$RUNNER_TEMP/SHA256SUMS" | (cd "$RUNNER_TEMP" && sha256sum -c -)
+          test "$(grep '  pulp-sdk-linux-x64.tar.gz$' "$RUNNER_TEMP/SHA256SUMS" | awk '{print $1}')" = ec31319cc05ae110efdd3088ac6b17a7d4b66e143b9969df3ac626ca4b7f29b3
       - name: Vellum SDK gate
         run: echo 'Vellum SDK for Linux x64 not published yet' && exit 1

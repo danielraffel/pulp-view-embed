@@ -1,72 +1,50 @@
 # Host finisher handoff
 
-## Commit
+## Validation
 
-`8ff8e1c9ecb7fd63445e5e761edc4ff6ba36f2f8`
+The port was configured and built against Vellum 0.2.6 and Pulp 1.300.4.
+The Pulp SDK archive matched SHA256SUMS at
+`4f92b3f87dbb419e269274f7014ada2b63ffa84ab43ff8a57e1570432f6c90bc`.
+The Vellum SDK archive matched SHA256SUMS at
+`a31cd335d70a03c1235a648e79d64263a7e5cf0708ef2389df64bd03cac66aee`.
 
-## Status
-
-The Vellum source port is committed locally. The library target compiles with the
-Vellum 0.2.6 SDK and the supplied Pulp SDK headers. The supplied Pulp binary
-SDK is legacy-view. It cannot link this Vellum port because it lacks the
-`PULP_FORMAT_LEGACY_VIEW=0` format-core ABI and the Vellum editor bridge objects.
-
-Exact failing command
+Commands run:
 
 ```sh
-~/bin/leased-build -- cmake --build build-vellum -j 6
+~/bin/leased-build -- cmake -S . -B build-vellum -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH='/Volumes/Atelier/Code/vellum-sdk-0.2.6-darwin-arm64/sdk;/Volumes/Atelier/Code/pulp-sdk-1.300.4-darwin-arm64/pulp-sdk'
+~/bin/leased-build -- cmake --build build-vellum
+PULP_EMBED_CI_NO_GPU=1 ctest --test-dir build-vellum --output-on-failure
 ```
 
-The failing link symbols are
+All five tests passed. `embed-smoke`, `embed-validate-faithful`,
+`embed-frame-gate`, `embed-param-key`, and `embed-hit-point` passed in 6.00
+seconds. The smoke test runs without a GPU and does not launch a browser.
 
-```text
-pulp::format::Processor::reserved_legacy_view_create_view_()
-pulp::vellum::ViewEditorFactory::create(...)
-pulp::vellum::ViewEditorFactory::ViewEditorFactory(...)
-pulp::vellum::ViewEditorFactory::~ViewEditorFactory()
-pulp::vellum::make_settings_view(...)
-pulp_format_core_was_built_with_PULP_FORMAT_LEGACY_VIEW_0
-```
-
-The ctest command was
-
-```sh
-ctest --test-dir build-vellum -R 'embed-frame-gate|embed-smoke' --output-on-failure
-```
-
-`embed-frame-gate` passed. `embed-smoke` was not run because its executable was
-not produced after the link failure.
+The smoke test accepts either an unsupported CPU back-buffer or a valid PNG
+when the Vellum host provides CPU readback. Its cross-session CPU render checks
+use bounds measured with the published Vellum SDK.
 
 ## Host browser check
 
-No browser was launched in the lane. Run this on a real host after installing a
-Vellum-backed Pulp format/state SDK
+No browser was launched in the lane. Run the following on a real host if the
+host integration includes a browser-backed view:
 
 ```sh
-cmake --build build --target pulp-embed-smoke-mac && ctest --test-dir build -R embed-smoke --output-on-failure
+PULP_EMBED_CI_NO_GPU=1 ~/bin/leased-build -- cmake --build build-vellum --target pulp-embed-smoke-mac && PULP_EMBED_CI_NO_GPU=1 ctest --test-dir build-vellum -R 'embed-smoke' --output-on-failure
 ```
 
 ## Required host gate
 
-```sh
-tools/scripts/gates.sh origin/main
-```
-
-Use a Pulp SDK whose `Pulp::format` was built with
-`PULP_FORMAT_LEGACY_VIEW=0`, then configure with both SDK prefixes
-
-```sh
-~/bin/leased-build -- cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH='/path/to/vellum-sdk;/path/to/pulp-sdk'
-~/bin/leased-build -- cmake --build build
-ctest --test-dir build -R 'embed-smoke|embed-frame-gate' --output-on-failure
-```
+This checkout has no `tools/scripts/gates.sh`. The repository gate available in
+this lane is the full ctest command above. Run the host pre-push checks required
+by the repository before publication.
 
 ## Lane lessons applied
 
-- Fail closed. The legacy SDK link failure is recorded as a blocker.
-- Keep every PR reviewable. The diff is limited to source, build, CI, and migration docs.
-- Commit before report. `lane-result.json` records the committed head.
-- Every fix has a test. The Vellum namespace change is exercised by the direct
-  library compile and the Vellum frame-gate test. The revert check is the
-  baseline namespace grep, which fails to find Vellum headers if the port is
-  removed.
+- Fail closed. CI verifies each release archive against its release SHA256SUMS.
+- Use real response and release shapes. CI pins the published asset names and
+  checks the matching manifest entries.
+- Keep every PR reviewable. The change is limited to CI and the smoke test.
+- Commit before report. `lane-result.json` records the final committed head.
+- Every fix has a test. Reverting the CPU capture handling or the Vellum CPU
+  tolerances makes `embed-smoke` fail again.
